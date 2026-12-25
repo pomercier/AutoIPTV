@@ -121,8 +121,23 @@ jobs:
           $lib = Get-ChildItem -Path mpvdev -Recurse -Filter "libmpv-2.lib" | Select-Object -First 1
           if (-not $lib) {
             $def = Get-ChildItem -Path mpvdev -Recurse -Filter "mpv.def" | Select-Object -First 1
-            if (-not $def) { throw "Neither libmpv-2.lib nor mpv.def found in mpvdev" }
-            lib /def:$($def.FullName) /out:mpvdev/libmpv-2.lib /machine:x64
+            if (-not $def) {
+              $dll = Get-ChildItem -Path mpvdev -Recurse -Filter "libmpv-2.dll" | Select-Object -First 1
+              if (-not $dll) { throw "Neither libmpv-2.lib, mpv.def nor libmpv-2.dll found in mpvdev" }
+              $defPath = Join-Path (Resolve-Path mpvdev) "mpv.def"
+              "LIBRARY libmpv-2" | Out-File -Encoding ascii $defPath
+              "EXPORTS" | Out-File -Encoding ascii -Append $defPath
+              $inExports = $false
+              foreach ($line in (& dumpbin /exports $dll.FullName)) {
+                if ($line -match '^\s+ordinal\s+hint\s+RVA\s+name') { $inExports = $true; continue }
+                if ($inExports -and $line -match '^\s+\d+\s+[0-9A-Fa-f]+\s+[0-9A-Fa-f]+\s+(\S+)') { $Matches[1] | Out-File -Encoding ascii -Append $defPath }
+                if ($inExports -and $line -match '^\s+Summary') { break }
+              }
+              $def = $defPath
+            } else {
+              $def = $def.FullName
+            }
+            lib /def:$def /out:mpvdev/libmpv-2.lib /machine:x64
           }
       - name: Build
         shell: pwsh
