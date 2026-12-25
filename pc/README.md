@@ -1,63 +1,75 @@
 # AutoIPTV PC — 1.2.5 (GPL-3.0-only)
 
-Version Linux x86-64 native conçue pour CachyOS/KDE et RTX 3080, réalisée en parallèle de la branche Android TV (sans modifier les sources Android). Interface reproduite à partir des sources Compose : palette, menu latéral, guide EPG horaire à 90 minutes, favoris, recherche, paramètres et OSD. Le PC utilise Qt 6 et libmpv intégré avec rendu OpenGL ; `hwdec=auto-safe` privilégie un décodeur matériel compatible et bascule sur le logiciel si nécessaire.
+Native Linux x86-64 desktop app (Qt 6 + libmpv). It shares the same core logic as the Android app: M3U parsing/dedup, XMLTV EPG, channel/EPG matching, stream health checks, and portable backup.
 
-## Lancer
+## Run
+
 ```bash
 cd /home/pomercier/Disque_dur/Projet_tv
 ./pc/launch.sh
 ```
-L'exécutable compilé se trouve dans `pc/build/autoiptv`. Dans l'archive portable, `./launch.sh` utilise l'exécutable inclus. Aucune installation système ni compte requis si les dépendances sont déjà présentes.
 
-Pour reconstruire sur CachyOS :
+Built binary: `pc/build/autoiptv`.
+
+## Build
+
 ```bash
-# Seulement si des dépendances sont absentes :
-sudo pacman -S --needed qt6-base mpv zlib cmake ninja gcc pkgconf
+# Dependencies (Arch/CachyOS)
+sudo pacman -S --needed qt6-base qt6-multimedia-ffmpeg mpv zlib cmake ninja gcc pkgconf
+
 cmake -S pc -B pc/build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build pc/build -j4
 ctest --test-dir pc/build --output-on-failure
+```
 
-# Ou, depuis la racine, version Android + PC, tests et SHA-256 :
+From repo root (Android + PC, tests, hashes):
+
+```bash
 ./tools/release.sh
 ./tools/release.sh --no-bump
 ```
-La version PC provient de `version.properties` à la racine (source unique partagée avec Android) et est injectée dans CMake et l'écran Paramètres Qt.
 
-Mode démo hors réseau, isolé dans une base et un fichier de préférences temporaires :
+PC version comes from the root `version.properties` (shared with Android) and is injected by CMake.
+
+## Demo mode (offline, isolated temp DB/settings)
+
 ```bash
 ./pc/launch.sh --demo
 ```
 
-## Commandes
-- Souris : double-clic sur une chaîne, clic sur les catégories et onglets, clic droit pour favoris.
-- Flèches / Entrée : navigation clavier ou télécommande mappée au clavier. Entrée prolongée (650 ms) ou F : favoris.
-- Un aperçu vidéo de la chaîne sélectionnée s'affiche en haut à gauche du guide avec le titre, l'horaire et la progression du programme; son volume est réglable dans Paramètres (coupé ou ±10 %, 50 % par défaut). Ce réglage ne change pas le volume système de la lecture plein écran. L'aperçu est libéré en quittant le guide ou en lançant la lecture plein écran et ne modifie jamais le score de santé.
-- Recherche insensible aux accents, à la casse et aux espaces multiples, y compris dans les titres et descriptions des émissions.
-- Sauvegarde/restauration dans Paramètres au format texte UTF-8 compatible avec Android (sources, préférences, favoris et santé des flux).
-- En lecture plein écran : ↑/↓ zapping dans la sélection, Entrée/←/Espace OSD (5 s), →/I/Menu pistes audio/sous-titres, F favori, Échap retour au guide. F11 bascule le plein écran dans le guide.
-- Les favoris et la santé des chaînes sont stockés dans SQLite. Le PC a sa propre base ; le partage avec la Shield passe par l'export/import de sauvegarde.
-- Synchronisation automatique au lancement puis selon échéance (M3U : 12 h, EPG : 24 h, vérification des flux : 6 h et après chaque M3U). Le sondage suit les variantes/segments HLS (3 niveaux) comme sur Android. Une réponse invalide définitive (HTTP 4xx, HTML, flux vide, HLS vide/malformé ou segment mort) élimine immédiatement la chaîne; les erreurs réseau ambiguës sont confirmées et exigent deux échecs consécutifs, et un réseau globalement indisponible n'efface rien. Les chaînes éliminées restent en base et sont revérifiées automatiquement avec un délai progressif (24 h, 48 h, … 7 jours); un succès les rétablit. L'application doit être ouverte pour le scheduler PC. Les données restent disponibles hors connexion ; les tentatives échouées sont espacées.
-- L'EPG est traité en flux avec zlib et QXmlStreamReader, sans XML complet en mémoire. Publication transactionnelle par fournisseur depuis des tables temporaires. L'ancien guide est conservé en cas d'échec.
-- La mise à jour automatique concerne les données M3U/EPG. Pas d'auto-installation de l'exécutable PC : la version Android a un mécanisme distinct, incompatible avec Linux.
+## Controls
 
-## Vérifications
-Les suites QtTest de parsing, correspondance, santé, transactions, recherche, sauvegarde et intégration UI hors écran passent. Les tests d'intégration de sondage utilisent un serveur HTTP local (TS, HLS, 404, délais dépassés, panne globale, élimination/rétablissement en base). La lecture d'un flux réel et l'accélération NVIDIA doivent encore être validées en session graphique normale : le sandbox ne permet ni DNS externe ni ouverture d'un serveur X privé. L'aperçu du guide utilise des données fictives.
+- Mouse: double-click channel, click categories/tabs, right-click favorite.
+- Keyboard/remote-mapped keys: arrows/Enter to navigate. Long Enter (650 ms) or `F`: favorite.
+- Guide preview appears in the top-left (title/time/progress). Preview volume is configurable in Settings (muted or ±10%, default 50%). It does not change fullscreen system volume.
+- Search is accent/case/space-insensitive (channels and program titles/descriptions).
+- Settings: backup/restore (UTF-8 text format compatible with Android), time zone, language.
+- Fullscreen playback: Up/Down zap, Enter/Left/Space OSD (5s), Right/I/Menu tracks, `F` favorite, Esc back to guide. `F11` toggles fullscreen in guide.
 
-## Correctif lecteur 1.0.1
-Le mode OpenGL reste prioritaire. En cas de contexte indisponible, d'erreur de sortie vidéo ou de première image absente malgré le chargement, le lecteur bascule vers une surface mémoire libmpv, indépendante d'OpenGL, avec `hwdec=auto-copy` si un décodeur matériel compatible est disponible. Le rendu de secours est limité à 1280×720 ; l'image s'adapte à la fenêtre. Ce mode est destiné à la compatibilité, pas à la qualité maximale.
-Les erreurs de démarrage du lecteur ou du rendu ne sont pas assimilées à une chaîne morte. En cours de lecture, R relance la chaîne, y compris après erreur.
+## Sync & Health
 
-Forcer le mode compatible si nécessaire (sans modifier la base) :
+- Auto sync on launch and by schedule (M3U 12h, EPG 24h, health 6h and after M3U).
+- Health probe follows HLS variants/segments (up to 3 levels).
+- Clear failures (HTTP 4xx, HTML instead of media, empty/invalid HLS, dead segment) remove channels from active list.
+- Ambiguous network errors are confirmed and require repeated failures; a global outage makes no destructive changes.
+- Removed channels are retried automatically with backoff (24h → 48h → … 7 days) and restored on success.
+- EPG is streamed (zlib + QXmlStreamReader), transactionally published per source. Old guide is kept on failure.
+
+## Player fallback
+
+OpenGL rendering is preferred. If context/video output fails, playback falls back to a libmpv software/memory rendering path for compatibility. Force it with:
+
 ```bash
 AUTOIPTV_RENDERER=software ./pc/launch.sh
 ```
-Test local sans connexion Internet ni modification de la base IPTV :
+
+Local playback test without touching the IPTV DB:
+
 ```bash
 ./pc/launch.sh --test-video "$PWD/app/src/androidTest/assets/playback_fixture.mp4"
 ```
-La mire vidéo H.264 avec tonalité AAC dure 10 secondes. En cas de souci graphique, précéder la commande de `AUTOIPTV_RENDERER=software`.
 
-Les tests PC utilisent réellement libmpv pour décoder et afficher en mémoire une vidéo H.264/AAC, un flux HLS local et un MPEG-TS et un manifeste DASH local. Ils vérifient les pixels de l'image, la réussite après 5 secondes et l'absence d'erreurs parasites lors des zappings rapides. Sortie audio nulle en test isolé uniquement ; la sortie audio normale est conservée pour l'utilisateur.
+## Notes
 
-## Correctif 1.0.2 — locale française
-Le défaut `Lecteur MPV indisponible : mpv_create` a été reproduit sous `fr_CA.utf8`. Qt adopte la locale système, avec virgule décimale, alors que libmpv exige explicitement la catégorie C `LC_NUMERIC=C`. L'application normalise uniquement cette catégorie après QApplication et avant les threads de travail ; une seconde garde protège l'initialisation du lecteur. La configuration régionale du système et les libellés français ne changent pas. Aucun nouveau moteur n'est nécessaire pour ce défaut précis.
+- Android and PC have separate local DBs; use backup export/import to move favorites/settings/health.
+- Real network playback and hardware acceleration still require validation on target hardware.
