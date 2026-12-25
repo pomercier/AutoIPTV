@@ -1,0 +1,1 @@
+<resources><string name="app_name">AutoIPTV</string><style name="AppTheme" parent="android:style/Theme.Material.NoActionBar"><item name="android:windowBackground">#070A0F</item><item name="android:windowActionModeOverlay">true</item><item name="android:colorAccent">#00E5FF</item></style></resources>

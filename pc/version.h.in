@@ -1,0 +1,2 @@
+#pragma once
+#define AUTOIPTV_PC_VERSION "@PC_VERSION@"
