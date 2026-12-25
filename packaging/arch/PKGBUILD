@@ -1,0 +1,23 @@
+# Maintainer: pomercier
+pkgname=autoiptv
+pkgver=1.2.5
+pkgrel=1
+pkgdesc="AutoIPTV - IPTV TV guide and player (Qt6/libmpv)"
+arch=('x86_64')
+url="https://github.com/pomercier/AutoIPTV"
+license=('GPL-3.0-only')
+depends=('qt6-base' 'qt6-multimedia-ffmpeg' 'mpv' 'zlib' 'sqlite')
+makedepends=('cmake' 'ninja' 'gcc' 'pkgconf')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cmake -S "$srcdir/AutoIPTV-$pkgver/pc" -B build -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr
+  cmake --build build
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+}
