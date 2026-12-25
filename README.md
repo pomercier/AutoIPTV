@@ -4,7 +4,7 @@
 
 ### Le guide TV IPTV qui va droit au but.
 
-**Android / Google TV / Shield** · **PC Linux (Qt 6 / MPV)** · **Aucun compte** · **Aucune télémétrie**
+**Android / Google TV / Shield** · **PC Linux / Windows / macOS (Qt 6 / MPV)** · **Aucun compte** · **Aucune télémétrie**
 
 [![Android](https://img.shields.io/badge/Android-1.0.7-3DDC84?logo=android&logoColor=white)](#-android--google-tv)
 [![PC](https://img.shields.io/badge/PC-1.2.4-00E5FF?logo=qt&logoColor=white)](#-pc-linux)
@@ -15,6 +15,10 @@
 <br/>
 
 *Un guide horaire moderne, des sources publiques, un lecteur instantané — sans abonnement, sans tracking, sans prise de tête.*
+
+<br/>
+
+<img src="docs/screenshot-guide.png" alt="AutoIPTV — Guide TV" width="100%" />
 
 </div>
 
@@ -56,14 +60,14 @@
 
 ---
 
-## 🖥️ PC Linux
+## 🖥️ PC (Linux / Windows / macOS)
 
 - App native **Qt 6 / C++20** + **libmpv** (accélération matérielle).
 - Même logique cœur : parsing M3U, fusion/dédoublonnage, EPG XMLTV, matching, santé des flux, sauvegarde.
 - Probe/réseau en client HTTP socket (robuste, contournement d’un crash Qt 6.12.1 sur certains flux HTTPS).
 - Volume aperçu guide à 50 % par défaut, muet/volume réglables.
 
-### Build
+### Build (Linux)
 
 ```bash
 cmake -S pc -B pc/build -DCMAKE_BUILD_TYPE=Release
@@ -73,10 +77,15 @@ cmake --build pc/build -j$(nproc)
 
 Dépendances (Arch/CachyOS) : `qt6-base qt6-multimedia-ffmpeg mpv`.
 
+### Build (Windows / macOS)
+
 ```bash
-# Paquet Arch local
-tools/build-arch.sh
+cmake -S pc -B pc/build -DCMAKE_BUILD_TYPE=Release
+cmake --build pc/build --config Release
 ```
+
+Prérequis : **Qt 6** (Core/Gui/Widgets/Network/Sql) + **libmpv** (ou `mpv-2.dll` sur Windows) + CMake + compilateur C++20.  
+Le code Qt/C++ est portable ; fournissez les libs Qt/mpv pour la plateforme cible.
 
 ---
 
