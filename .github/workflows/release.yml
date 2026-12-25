@@ -70,10 +70,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
       - name: Accept Android SDK licenses
         run: yes | "${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
       - name: Build APK
@@ -101,20 +101,41 @@ jobs:
       - name: Install zlib
         shell: pwsh
         run: vcpkg install zlib:x64-windows
+      - name: Setup MSVC environment
+        uses: ilammy/msvc-dev-cmd@v1
       - name: Download libmpv
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $url = "https://sourceforge.net/projects/mpv-player-windows/files/libmpv/mpv-dev-x86_64-v3-20240929-git-832efbe.7z/download"
-          Invoke-WebRequest -Uri $url -OutFile mpv.7z -UserAgent "Mozilla/5.0"
+          $headers = @{ "User-Agent" = "AutoIPTV-CI"; "Authorization" = "Bearer $env:GH_TOKEN" }
+          $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest" -Headers $headers
+          $asset = $rel.assets | Where-Object { $_.name -match '^mpv-dev-x86_64-\d{8}-git-.*\.7z$' } | Select-Object -First 1
+          if (-not $asset) {
+            $asset = $rel.assets | Where-Object { $_.name -match '^mpv-dev-x86_64-.*\.7z$' } | Select-Object -First 1
+          }
+          if (-not $asset) { throw "No mpv-dev-x86_64 asset found in shinchiro/mpv-winbuild-cmake" }
+          Write-Host "Downloading $($asset.name)..."
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile mpv.7z -Headers $headers
           7z x mpv.7z -ompvdev -y
+          $lib = Get-ChildItem -Path mpvdev -Recurse -Filter "libmpv-2.lib" | Select-Object -First 1
+          if (-not $lib) {
+            $def = Get-ChildItem -Path mpvdev -Recurse -Filter "mpv.def" | Select-Object -First 1
+            if (-not $def) { throw "Neither libmpv-2.lib nor mpv.def found in mpvdev" }
+            lib /def:$($def.FullName) /out:mpvdev/libmpv-2.lib /machine:x64
+          }
       - name: Build
         shell: pwsh
         run: |
+          $inc = (Get-ChildItem -Path mpvdev -Recurse -Filter "client.h" | Select-Object -First 1).Directory.Parent.FullName
+          $lib = (Get-ChildItem -Path mpvdev -Recurse -Filter "libmpv-2.lib" | Select-Object -First 1).FullName
+          Write-Host "MPV include: $inc"
+          Write-Host "MPV lib: $lib"
           cmake -S pc -B pc/build -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
             -DVCPKG_TARGET_TRIPLET=x64-windows `
-            -DMPV_INCLUDE_DIR="$env:GITHUB_WORKSPACE/mpvdev/include" `
-            -DMPV_LIBRARY="$env:GITHUB_WORKSPACE/mpvdev/libmpv-2.lib"
+            -DMPV_INCLUDE_DIR="$inc" `
+            -DMPV_LIBRARY="$lib"
           cmake --build pc/build --config Release --parallel
       - name: Package
         shell: pwsh
@@ -124,7 +145,8 @@ jobs:
           if (!(Test-Path $exe)) { $exe = "pc/build/autoiptv.exe" }
           Copy-Item $exe dist/
           windeployqt --release --no-translations dist/autoiptv.exe
-          Copy-Item mpvdev/libmpv-2.dll dist/
+          $dll = Get-ChildItem -Path mpvdev -Recurse -Filter "libmpv-2.dll" | Select-Object -First 1
+          if ($dll) { Copy-Item $dll.FullName dist/ }
           $zlib = Get-ChildItem "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows/bin/zlib*.dll" -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($zlib) { Copy-Item $zlib.FullName dist/ }
           $ver = (Get-Content version.properties | Where-Object { $_ -match '^PC_VERSION=' }) -replace '^PC_VERSION=',''
@@ -135,7 +157,7 @@ jobs:
           path: AutoIPTV-*-Windows-x64-portable.zip
 
   macos:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - name: Install dependencies

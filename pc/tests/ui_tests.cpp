@@ -12,7 +12,7 @@ private slots:
         for(int i=0;i<12;++i){Channel c;c.id=QString::number(i);c.name=names[i];c.tvg=QString("ch%1").arg(i);c.category=cats[i];c.url=QString("https://example.invalid/%1").arg(i);c.country=i<9?"Canada":"France";c.language="Français";if(i==11){c.language="Anglais";c.country="États-Unis";}c.favorite=i==0;chs<<c;}
         store.replacePlaylist(chs,{});
         qint64 t=QDateTime::currentSecsSinceEpoch();qint64 base=t/1800*1800-2*3600;QString xml="<tv>";const char* titles[]={"Le Téléjournal","Tout le monde en parle","Infoman","La Facture","Découverte","Planète Terre III"};
-        for(int i=0;i<12;++i){xml+=QString("<channel id='ch%1'><display-name>%2</display-name></channel>").arg(i).arg(names[i]);qint64 cur=base;int k=0;int durs[]={30,60,90,45,60,120};while(cur<base+8*3600){int d=durs[(i+k)%6]*60;auto fmt=[](qint64 x){return QDateTime::fromSecsSinceEpoch(x,QTimeZone::UTC).toString("yyyyMMddHHmmss")+" +0000";};xml+=QString("<programme channel='ch%1' start='%2' stop='%3'><title>%4</title><desc>Toute l'actualité et les grands reportages analysés par nos journalistes sur le terrain, avec des invités et des chroniques.</desc></programme>").arg(i).arg(fmt(cur)).arg(fmt(cur+d)).arg(titles[(i+k)%6]);cur+=d;++k;}}
+        for(int i=0;i<12;++i){xml+=QString("<channel id='ch%1'><display-name>%2</display-name></channel>").arg(i).arg(names[i]);qint64 cur=base;int k=0;int durs[]={30,60,90,45,60,120};while(cur<base+8*3600){int d=durs[(i+k)%6]*60;auto fmt=[](qint64 x){return QDateTime::fromSecsSinceEpoch(x,QTimeZone(0)).toString("yyyyMMddHHmmss")+" +0000";};xml+=QString("<programme channel='ch%1' start='%2' stop='%3'><title>%4</title><desc>Toute l'actualité et les grands reportages analysés par nos journalistes sur le terrain, avec des invités et des chroniques.</desc></programme>").arg(i).arg(fmt(cur)).arg(fmt(cur+d)).arg(titles[(i+k)%6]);cur+=d;++k;}}
         xml+="</tv>";QByteArray x=xml.toUtf8();QBuffer b(&x);b.open(QIODevice::ReadOnly);store.ingestEpg(b,"CA",{"CA"},t);
         QSettings::setDefaultFormat(QSettings::IniFormat);QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,temp.path());
         Window w(path,true);w.resize(1440,810);w.show();QTest::qWait(300);auto list=w.findChild<QListWidget*>();list->setCurrentRow(1);QTest::qWait(100);w.grab().save(out);
@@ -38,7 +38,7 @@ private slots:
         QTemporaryDir temp;auto path=temp.filePath("search.db");Store store(path);
         Channel c;c.id="q";c.name="Télé Québec";c.tvg="qc";c.category="Info";c.url="https://example.invalid/q";store.replacePlaylist({c},{});
         qint64 t=QDateTime::currentSecsSinceEpoch();qint64 start=t/1800*1800-600,end=start+3600;
-        auto fmt=[](qint64 x){return QDateTime::fromSecsSinceEpoch(x,QTimeZone::UTC).toString("yyyyMMddHHmmss")+" +0000";};
+        auto fmt=[](qint64 x){return QDateTime::fromSecsSinceEpoch(x,QTimeZone(0)).toString("yyyyMMddHHmmss")+" +0000";};
         QString xml=QString("<tv><channel id='qc'><display-name>Télé Québec</display-name></channel><programme channel='qc' start='%1' stop='%2'><title>Émission d'été</title><desc>Cuisine et voyage</desc></programme></tv>").arg(fmt(start),fmt(end));
         QByteArray x=xml.toUtf8();QBuffer b(&x);b.open(QIODevice::ReadOnly);store.ingestEpg(b,"CA",{"CA"},t);
         QSettings::setDefaultFormat(QSettings::IniFormat);QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,temp.path());
