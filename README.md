@@ -2,70 +2,110 @@
 
 # 📺 AutoIPTV
 
-### Le guide TV IPTV qui va droit au but.
+### A clean, fast IPTV TV guide — built to just work.
 
-**Android / Google TV / Shield** · **PC Linux / Windows / macOS (Qt 6 / MPV)** · **Aucun compte** · **Aucune télémétrie**
+**Android / Google TV / NVIDIA Shield** · **PC: Linux / Windows / macOS (Qt 6 + MPV)** · **No account** · **No telemetry**
 
+[![Release](https://img.shields.io/github/v/release/pomercier/AutoIPTV?label=release&color=00E5FF)](https://github.com/pomercier/AutoIPTV/releases/latest)
 [![Android](https://img.shields.io/badge/Android-1.0.7-3DDC84?logo=android&logoColor=white)](#-android--google-tv)
-[![PC](https://img.shields.io/badge/PC-1.2.4-00E5FF?logo=qt&logoColor=white)](#-pc-linux)
+[![PC](https://img.shields.io/badge/PC-1.2.4-41CD52?logo=qt&logoColor=white)](#-desktop-pc)
 [![License](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
-[![Kotlin](https://img.shields.io/badge/Kotlin-Compose%20TV-7F52FF?logo=kotlin&logoColor=white)](#stack)
-[![Qt](https://img.shields.io/badge/Qt-6%20%2B%20libmpv-41CD52?logo=qt&logoColor=white)](#stack)
+[![Kotlin](https://img.shields.io/badge/Kotlin-Compose%20TV-7F52FF?logo=kotlin&logoColor=white)](#-tech-stack)
+[![C++](https://img.shields.io/badge/C%2B%2B20-Qt%206-00599C?logo=cplusplus&logoColor=white)](#-tech-stack)
 
 <br/>
 
-*Un guide horaire moderne, des sources publiques, un lecteur instantané — sans abonnement, sans tracking, sans prise de tête.*
+*Public IPTV sources + a real TV guide + instant playback — without subscriptions, tracking, or clutter.*
 
 <br/>
 
-<img src="docs/screenshot-guide.png" alt="AutoIPTV — Guide TV" width="100%" />
+<img src="docs/screenshot-guide.png" alt="AutoIPTV — TV Guide" width="100%" />
 
 </div>
 
 ---
 
-## ✨ Ce que ça fait
+## Why AutoIPTV
 
-| | Fonctionnalité |
-|---|---|
-| 📡 | **Sources IPTV publiques** préconfigurées (FR / EN / CA / US, `iptv-org`) — modifiables à l’infini |
-| 🗓️ | **Guide horaire EPG** (XMLTV) avec grille, programme en cours, progression en direct |
-| ⚡ | **Aperçu vidéo en direct** dans le guide (coin supérieur gauche) + son réglable |
-| 🔎 | **Recherche intelligente** (chaîne, catégorie, pays, émission) — insensible aux accents |
-| ❤️ | **Favoris** + catégories + filtres langue/pays |
-| 🩺 | **Auto-vérification des flux** : les chaînes mortes sont masquées, retestées automatiquement et rétablies dès qu’elles reviennent |
-| 🕒 | **Fuseau horaire du guide** : automatique ou manuel (dont `America/Toronto` DST auto / GMT-5 fixe) — l’horaire s’affiche *à ton heure* |
-| 🌍 | **Langue** : automatique (système) / Français / English — anglais par défaut en cas de doute |
-| 💾 | **Sauvegarde / import** (texte) : favoris, réglages, URLs, santé des flux — compatible PC ↔ Android |
-| 🔄 | **Mises à jour APK** depuis GitHub Releases (vérification + installation) |
-| 🔒 | **Vie privée** : aucun compte, aucune télémétrie, aucun serveur perso |
+Most IPTV apps make you fight the interface. AutoIPTV focuses on the experience that matters: **open the guide, see what’s on, press play**.
+
+- **Built for the couch**: remote/D-pad friendly UI (Android TV) and keyboard-friendly desktop UI.
+- **Reliable by design**: dead streams are detected, hidden, and automatically rechecked.
+- **Private**: no account, no analytics, no backend.
+- **Yours to control**: every M3U/EPG source is editable.
+
+---
+
+## ✨ Features
+
+### 📡 Channels & Sources
+- Preconfigured **public IPTV sources** (FR / EN / CA / US via `iptv-org`) — fully editable.
+- Add **unlimited** M3U playlists and EPG sources.
+- Smart **deduplication** (URLs + channels) to keep the guide clean.
+- Quick presets (full / Canada+French / lightweight North America).
+
+### 🗓️ TV Guide (EPG)
+- Modern **EPG grid** with current program, upcoming show, and live progress.
+- Program details: title, time range, description.
+- **Fast search** across channels, categories, countries, and program titles/descriptions (accent-insensitive).
+- Filters: **Favorites**, category, language, country, “with guide only”.
+
+### ▶️ Playback & Preview
+- Instant channel playback (HLS supported).
+- **Live video preview** inside the guide (top-left) with program overlay.
+- Preview audio controls: **mute / volume** (default 50%, preview-only; fullscreen keeps system volume).
+- Audio/subtitle track selection (Android player).
+
+### 🩺 Stream Health (Auto-Heal)
+- Automatic stream verification after sync (and periodic checks).
+- A channel is removed from the active list only on clear failures (HTTP 4xx, HTML instead of media, empty/invalid HLS, dead segments).
+- Ambiguous network errors get confirmation and require repeated failures.
+- Removed channels are **automatically retried** (24h → 48h → … up to 7 days) and **restored** when they work again.
+- Global network outage = no destructive changes.
+
+### 🕒 Time Zone (Guide Display)
+- Guide time zone setting: **Automatic (system)** or manual selection.
+- Includes `America/Toronto` (**DST automatic**, default), fixed `UTC-05:00` (Eastern GMT-5), and common regional zones.
+- Times are displayed in **your** selected zone (not the broadcaster’s country time).
+
+### 🌍 Language
+- App language setting: **Automatic (system)** / **English** / **Français**.
+- Automatic detection with **English fallback** when uncertain.
+
+### 💾 Backup & Restore
+- Export/import a portable text backup (PC ↔ Android compatible).
+- Includes: M3U/EPG URLs, settings, favorites, stream health state.
+
+### 🔄 Updates & Privacy
+- Android: in-app GitHub release check + APK install flow.
+- **No account. No telemetry. No tracking.** Playback goes directly to stream sources.
 
 ---
 
 ## 📱 Android / Google TV
 
-- UI **Compose for TV** pensée télécommande (D-pad, focus visible, zapping fluide).
-- Lecteur **Media3 / ExoPlayer** (HLS), changement de piste audio/sous-titres.
-- Aperçu guide en **player réutilisé** (pas de fuite mémoire) avec gestion du focus audio.
-- Synchro M3U/EPG en arrière-plan (**WorkManager**), EPG parallèle, santé des flux avec backoff.
+- **Compose for TV** UI optimized for remote navigation (D-pad/focus).
+- **Media3 / ExoPlayer** playback (HLS), audio/subtitle tracks.
+- Reusable preview player (stable memory) with proper audio focus handling.
+- Background sync with **WorkManager** (M3U/EPG/health), parallel EPG ingestion.
 
 ### Build
 
 ```bash
 ./gradlew :app:assembleDebug
-# APK : app/build/outputs/apk/debug/app-debug.apk
+# APK: app/build/outputs/apk/debug/app-debug.apk
 ```
 
-> Android SDK + JDK 17 requis. Le script `tools/release.sh` gère le bump de version, les tests, le build et les SHA-256.
+Requirements: Android SDK + JDK 17.
 
 ---
 
-## 🖥️ PC (Linux / Windows / macOS)
+## 🖥️ Desktop PC
 
-- App native **Qt 6 / C++20** + **libmpv** (accélération matérielle).
-- Même logique cœur : parsing M3U, fusion/dédoublonnage, EPG XMLTV, matching, santé des flux, sauvegarde.
-- Probe/réseau en client HTTP socket (robuste, contournement d’un crash Qt 6.12.1 sur certains flux HTTPS).
-- Volume aperçu guide à 50 % par défaut, muet/volume réglables.
+Native desktop app powered by **Qt 6 / C++20** + **libmpv** (hardware-accelerated playback).
+
+- Same core logic as Android: M3U parsing, dedup/merge, XMLTV EPG, matching, health checks, backup.
+- Robust HTTP socket probing/downloading path for sync stability.
 
 ### Build (Linux)
 
@@ -75,7 +115,12 @@ cmake --build pc/build -j$(nproc)
 ./pc/build/autoiptv
 ```
 
-Dépendances (Arch/CachyOS) : `qt6-base qt6-multimedia-ffmpeg mpv`.
+Arch/CachyOS deps: `qt6-base qt6-multimedia-ffmpeg mpv`.
+
+```bash
+# Local Arch package
+tools/build-arch.sh
+```
 
 ### Build (Windows / macOS)
 
@@ -84,28 +129,18 @@ cmake -S pc -B pc/build -DCMAKE_BUILD_TYPE=Release
 cmake --build pc/build --config Release
 ```
 
-Prérequis : **Qt 6** (Core/Gui/Widgets/Network/Sql) + **libmpv** (ou `mpv-2.dll` sur Windows) + CMake + compilateur C++20.  
-Le code Qt/C++ est portable ; fournissez les libs Qt/mpv pour la plateforme cible.
-
----
-
-## 🧠 Comment la santé des flux fonctionne
-
-- Un flux est **éliminé** seulement sur une preuve nette (HTTP 4xx, page HTML, flux vide, HLS vide/malformé, segment HLS mort).
-- Les erreurs réseau ambiguës (timeout, reset, 5xx) demandent une **confirmation** et **2 échecs** avant élimination.
-- Les chaînes éliminées sont **retestées automatiquement** (backoff 24 h → 7 jours) puis **rétablies** dès qu’elles répondent.
-- Une panne réseau globale **n’élimine rien**.
+Requirements: Qt 6 (Core/Gui/Widgets/Network/Sql/OpenGLWidgets) + libmpv + CMake + a C++20 compiler.
 
 ---
 
 ## 🧪 Tests
 
 ```bash
-# PC
+# Desktop
 ctest --test-dir pc/build --output-on-failure
 tools/test-pc-offline.sh
 
-# Core offline (sans réseau)
+# Offline core tests
 tools/test-core-offline.sh
 
 # Android
@@ -114,25 +149,23 @@ tools/test-core-offline.sh
 
 ---
 
-## 🗂️ Structure
+## 🧰 Tech Stack
 
-```text
-app/                 # Android (Kotlin, Compose TV, Media3, Room, WorkManager)
-pc/                  # PC Linux (Qt 6, libmpv, SQLite)
-tools/               # build/release/tests/scripts
-version.properties   # source de vérité des versions (Android + PC)
-```
+- **Android:** Kotlin, Jetpack Compose for TV, Media3/ExoPlayer, Room, WorkManager, OkHttp
+- **Desktop:** C++20, Qt 6, libmpv, SQLite
+- **Shared concepts:** M3U/XMLTV parsing, channel dedup/merge, EPG matching, stream health policy, portable backup format
 
 ---
 
-## 🔐 Confidentialité
+## 🔐 Privacy
 
-- Aucun compte, aucune télémétrie, aucun tracking.
-- Les listes M3U/EPG sont des URLs publiques configurables.
-- La lecture est directe depuis les flux fournis.
+- No account.
+- No telemetry.
+- No tracking.
+- M3U/EPG sources are public URLs you control.
 
 ---
 
-## 📄 Licence
+## 📄 License
 
-[GPL-3.0](LICENSE) — le code reste libre, y compris ses dérivés distribués.
+[GPL-3.0](LICENSE)
