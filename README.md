@@ -135,6 +135,15 @@ Requirements: Qt 6 (Core/Gui/Widgets/Network/Sql/OpenGLWidgets) + libmpv + CMake
 
 ---
 
+## 📦 Install
+
+See [docs/INSTALL.md](docs/INSTALL.md) for Linux (AppImage/deb/rpm/pacman), Windows, macOS and Android install/update commands.
+
+Quick Linux install:
+```bash
+curl -fsSL https://raw.githubusercontent.com/pomercier/AutoIPTV/master/scripts/install-linux.sh | bash
+```
+
 ## 🧪 Tests
 
 ```bash

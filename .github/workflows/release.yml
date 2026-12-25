@@ -1,9 +1,10 @@
-name: Release
+name: Build & Release
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches: [master]
+    tags: ['v*']
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -14,7 +15,6 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-
       - name: Install dependencies
         run: |
           sudo apt-get update
@@ -22,22 +22,18 @@ jobs:
             cmake ninja-build g++ pkg-config \
             qt6-base-dev qt6-base-dev-tools qt6-multimedia-dev \
             libmpv-dev libgl1-mesa-dev libssl-dev zlib1g-dev \
-            libfuse2 desktop-file-utils file rpm
-
+            libfuse2 desktop-file-utils file rpm dpkg-dev
       - name: Build
         run: |
           cmake -S pc -B pc/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
           cmake --build pc/build -j$(nproc)
           ctest --test-dir pc/build --output-on-failure
-
-      - name: Build .deb / .rpm / .tar.gz (CPack)
+      - name: Package .deb / .rpm / .tar.gz
         run: |
           cd pc/build
           cpack -G DEB
           cpack -G RPM
           cpack -G TGZ
-          ls -lh *.deb *.rpm *.tar.gz || true
-
       - name: Build AppImage
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
@@ -46,7 +42,7 @@ jobs:
           curl -L -o linuxdeploy-plugin-qt.AppImage https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
           chmod +x linuxdeploy*.AppImage
           export QMAKE=/usr/lib/qt6/bin/qmake
-          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION=$(grep '^PC_VERSION=' version.properties | cut -d= -f2)
           mkdir -p AppDir/usr/bin
           cp pc/build/autoiptv AppDir/usr/bin/autoiptv
           ./linuxdeploy.AppImage --appdir AppDir \
@@ -55,55 +51,64 @@ jobs:
             --icon-file pc/packaging/autoiptv.png \
             --plugin qt \
             --output appimage
-          OUT=$(ls -1 AutoIPTV*.AppImage *.AppImage 2>/dev/null | head -n1)
-          if [ -n "$OUT" ] && [ "$OUT" != "AutoIPTV-${VERSION}-x86_64.AppImage" ]; then
-            mv "$OUT" "AutoIPTV-${VERSION}-x86_64.AppImage"
-          fi
-          ls -lh AutoIPTV*.AppImage
-
-      - name: Collect Linux artifacts
+          OUT=$(ls -1 AutoIPTV*.AppImage *.AppImage 2>/dev/null | grep -v linuxdeploy | head -n1)
+          if [ -n "$OUT" ]; then mv "$OUT" "AutoIPTV-${VERSION}-x86_64.AppImage"; fi
+      - name: Collect artifacts
         run: |
           mkdir -p dist
           cp pc/build/*.deb dist/ 2>/dev/null || true
           cp pc/build/*.rpm dist/ 2>/dev/null || true
           cp pc/build/*.tar.gz dist/ 2>/dev/null || true
-          cp AutoIPTV*.AppImage dist/
+          cp AutoIPTV*.AppImage dist/ 2>/dev/null || true
           ls -lh dist/
-
       - uses: actions/upload-artifact@v4
         with:
           name: linux
+          path: dist/*
+
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Build APK
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleDebug testDebugUnitTest
+          VERSION=$(grep '^ANDROID_VERSION_NAME=' version.properties | cut -d= -f2)
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/AutoIPTV-${VERSION}-android.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
           path: dist/*
 
   windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
         with:
           version: '6.7.*'
           modules: 'qtmultimedia'
           cache: true
-
       - name: Download libmpv
         shell: pwsh
         run: |
           $url = "https://sourceforge.net/projects/mpv-player-windows/files/libmpv/mpv-dev-x86_64-v3-20240929-git-832efbe.7z/download"
           Invoke-WebRequest -Uri $url -OutFile mpv.7z -UserAgent "Mozilla/5.0"
           7z x mpv.7z -ompvdev -y
-
-      - name: Configure
+      - name: Build
         shell: pwsh
         run: |
           cmake -S pc -B pc/build -DCMAKE_BUILD_TYPE=Release -DMPV_INCLUDE_DIR="$env:GITHUB_WORKSPACE/mpvdev/include" -DMPV_LIBRARY="$env:GITHUB_WORKSPACE/mpvdev/libmpv-2.lib"
-
-      - name: Build
-        shell: pwsh
-        run: cmake --build pc/build --config Release --parallel
-
-      - name: Package portable ZIP
+          cmake --build pc/build --config Release --parallel
+      - name: Package
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
@@ -112,9 +117,8 @@ jobs:
           Copy-Item $exe dist/
           windeployqt --release --no-translations dist/autoiptv.exe
           Copy-Item mpvdev/libmpv-2.dll dist/
-          $ver = "${{ github.ref_name }}".TrimStart("v")
+          $ver = (Get-Content version.properties | Where-Object { $_ -match '^PC_VERSION=' }) -replace '^PC_VERSION=',''
           Compress-Archive -Path dist/* -DestinationPath "AutoIPTV-$ver-Windows-x64-portable.zip"
-
       - uses: actions/upload-artifact@v4
         with:
           name: windows
@@ -124,20 +128,17 @@ jobs:
     runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
-
       - name: Install dependencies
         run: |
           brew update
           brew install qt@6 mpv cmake ninja
-
       - name: Build
         run: |
           cmake -S pc -B pc/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$(brew --prefix qt@6)"
           cmake --build pc/build -j$(sysctl -n hw.ncpu)
-
-      - name: Package .app and .dmg
+      - name: Package
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION=$(grep '^PC_VERSION=' version.properties | cut -d= -f2)
           APP="dist/AutoIPTV.app"
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
           cp pc/build/autoiptv "$APP/Contents/MacOS/AutoIPTV"
@@ -146,7 +147,6 @@ jobs:
           "$(brew --prefix qt@6)/bin/macdeployqt" "$APP" -always-overwrite || true
           hdiutil create -volname AutoIPTV -srcfolder "$APP" -ov -format UDZO "AutoIPTV-${VERSION}-macOS.dmg"
           cd dist && zip -r "../AutoIPTV-${VERSION}-macOS-app.zip" AutoIPTV.app
-
       - uses: actions/upload-artifact@v4
         with:
           name: macos
@@ -154,21 +154,41 @@ jobs:
             AutoIPTV-*-macOS.dmg
             AutoIPTV-*-macOS-app.zip
 
-  publish:
-    needs: [linux, windows, macos]
+  publish-nightly:
+    needs: [linux, android, windows, macos]
+    runs-on: ubuntu-24.04
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Publish nightly pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nightly
+          name: Nightly (latest master)
+          prerelease: true
+          generate_release_notes: true
+          files: |
+            artifacts/linux/*
+            artifacts/android/*
+            artifacts/windows/*
+            artifacts/macos/*
+
+  publish-release:
+    needs: [linux, android, windows, macos]
     runs-on: ubuntu-24.04
     if: startsWith(github.ref, 'refs/tags/')
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-      - name: List artifacts
-        run: find artifacts -type f -maxdepth 3 | sort
-      - name: Publish GitHub Release
+      - name: Publish versioned release
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
           files: |
             artifacts/linux/*
+            artifacts/android/*
             artifacts/windows/*
             artifacts/macos/*
