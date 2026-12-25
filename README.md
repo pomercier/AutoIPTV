@@ -19,7 +19,7 @@
 
 <br/>
 
-<img src="docs/screenshot-guide.png" alt="AutoIPTV — TV Guide" width="100%" />
+<img src="docs/screenshot-guide-en.png" alt="AutoIPTV — TV Guide" width="100%" />
 
 </div>
 

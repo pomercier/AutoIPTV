@@ -1,4 +1,4 @@
-# AutoIPTV PC — 1.2.4 (GPL-3.0-only)
+# AutoIPTV PC — 1.2.5 (GPL-3.0-only)
 
 Version Linux x86-64 native conçue pour CachyOS/KDE et RTX 3080, réalisée en parallèle de la branche Android TV (sans modifier les sources Android). Interface reproduite à partir des sources Compose : palette, menu latéral, guide EPG horaire à 90 minutes, favoris, recherche, paramètres et OSD. Le PC utilise Qt 6 et libmpv intégré avec rendu OpenGL ; `hwdec=auto-safe` privilégie un décodeur matériel compatible et bascule sur le logiciel si nécessaire.
 

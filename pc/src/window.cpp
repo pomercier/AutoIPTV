@@ -139,7 +139,7 @@ void Window::buildGuide(){
     detTitle=label("",20);detTitle->setStyleSheet("font-size:20px;font-weight:800;color:#FFFFFF;");col->addWidget(detTitle);
     detDesc=label("",12,"#CBD5E1");detDesc->setWordWrap(true);detDesc->setMaximumHeight(34);col->addWidget(detDesc);
     detStatus=label("",11,"#00E676");col->addWidget(detStatus);detBar=new QProgressBar;detBar->setRange(0,1000);detBar->setTextVisible(false);detBar->setMaximumWidth(420);col->addWidget(detBar);dl->addLayout(col,1);
-    auto bc=new QVBoxLayout;detWatch=button("▶ Regarder");detWatch->setProperty("on",true);detFav=button("☆ Favori");bc->addWidget(detWatch);bc->addWidget(detFav);bc->addStretch();dl->addLayout(bc);root->addWidget(det);
+    auto bc=new QVBoxLayout;detWatch=button("▶ Watch");detWatch->setProperty("on",true);detFav=button("☆ Favori");bc->addWidget(detWatch);bc->addWidget(detFav);bc->addStretch();dl->addLayout(bc);root->addWidget(det);
     connect(detWatch,&QPushButton::clicked,this,[this]{play(list->currentRow());});connect(detFav,&QPushButton::clicked,this,[this]{toggleFavorite(list->currentRow());});
     // --- Ligne A : recherche + pastilles de catégories + horloge ---
     auto rowA=new QHBoxLayout;rowA->setSpacing(10);search=new QLineEdit;search->setFixedWidth(250);search->setPlaceholderText("🔍 Chaîne, pays, émission…  ( / )");rowA->addWidget(search);connect(search,&QLineEdit::textChanged,this,[this]{refresh();});
