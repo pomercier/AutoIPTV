@@ -1023,8 +1023,8 @@ static RawHttpResponse rawHttpGet(const QUrl& startUrl, const QByteArray& userAg
         timer.start(qMax(250, timeoutMs));
         if (ss) {
             QObject::connect(ss, &QSslSocket::encrypted, &loop, [&]() {
-                QByteArray path = u.path(QUrl::FullyEncoded).isEmpty() ? "/" : u.path(QUrl::FullyEncoded).toUtf8();
-                QByteArray query = u.hasQuery() ? "?" + u.query(QUrl::FullyEncoded).toUtf8() : QByteArray();
+                QByteArray path = u.path(QUrl::FullyEncoded).isEmpty() ? QByteArray("/") : u.path(QUrl::FullyEncoded).toUtf8();
+                QByteArray query = u.hasQuery() ? (QByteArray("?") + u.query(QUrl::FullyEncoded).toUtf8()) : QByteArray();
                 QByteArray req;
                 req += "GET " + path + query + " HTTP/1.1\r\n";
                 QByteArray host = u.host(QUrl::FullyEncoded).toUtf8();
@@ -1041,8 +1041,8 @@ static RawHttpResponse rawHttpGet(const QUrl& startUrl, const QByteArray& userAg
             ss->connectToHostEncrypted(u.host(), port);
         } else {
             QObject::connect(tcp.get(), &QTcpSocket::connected, &loop, [&]() {
-                QByteArray path = u.path(QUrl::FullyEncoded).isEmpty() ? "/" : u.path(QUrl::FullyEncoded).toUtf8();
-                QByteArray query = u.hasQuery() ? "?" + u.query(QUrl::FullyEncoded).toUtf8() : QByteArray();
+                QByteArray path = u.path(QUrl::FullyEncoded).isEmpty() ? QByteArray("/") : u.path(QUrl::FullyEncoded).toUtf8();
+                QByteArray query = u.hasQuery() ? (QByteArray("?") + u.query(QUrl::FullyEncoded).toUtf8()) : QByteArray();
                 QByteArray req;
                 req += "GET " + path + query + " HTTP/1.1\r\n";
                 QByteArray host = u.host(QUrl::FullyEncoded).toUtf8();
