@@ -375,7 +375,7 @@ qint64 xmlTime(const QString& s) {
         if (h > 23 || m > 59) return 0;
         sec = (h * 3600 + m * 60) * (z[0] == '-' ? -1 : 1);
     }
-    QDateTime utc(dt.date(), dt.time(), QTimeZone::UTC);
+    QDateTime utc(dt.date(), dt.time(), QTimeZone(0));
     return utc.toSecsSinceEpoch() - sec;
 }
 
