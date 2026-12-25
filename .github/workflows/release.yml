@@ -97,6 +97,9 @@ jobs:
           version: '6.7.*'
           modules: 'qtmultimedia'
           cache: true
+      - name: Install zlib
+        shell: pwsh
+        run: vcpkg install zlib:x64-windows
       - name: Download libmpv
         shell: pwsh
         run: |
@@ -106,7 +109,11 @@ jobs:
       - name: Build
         shell: pwsh
         run: |
-          cmake -S pc -B pc/build -DCMAKE_BUILD_TYPE=Release -DMPV_INCLUDE_DIR="$env:GITHUB_WORKSPACE/mpvdev/include" -DMPV_LIBRARY="$env:GITHUB_WORKSPACE/mpvdev/libmpv-2.lib"
+          cmake -S pc -B pc/build -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET=x64-windows `
+            -DMPV_INCLUDE_DIR="$env:GITHUB_WORKSPACE/mpvdev/include" `
+            -DMPV_LIBRARY="$env:GITHUB_WORKSPACE/mpvdev/libmpv-2.lib"
           cmake --build pc/build --config Release --parallel
       - name: Package
         shell: pwsh
@@ -117,6 +124,8 @@ jobs:
           Copy-Item $exe dist/
           windeployqt --release --no-translations dist/autoiptv.exe
           Copy-Item mpvdev/libmpv-2.dll dist/
+          $zlib = Get-ChildItem "$env:VCPKG_INSTALLATION_ROOT/installed/x64-windows/bin/zlib*.dll" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($zlib) { Copy-Item $zlib.FullName dist/ }
           $ver = (Get-Content version.properties | Where-Object { $_ -match '^PC_VERSION=' }) -replace '^PC_VERSION=',''
           Compress-Archive -Path dist/* -DestinationPath "AutoIPTV-$ver-Windows-x64-portable.zip"
       - uses: actions/upload-artifact@v4
@@ -159,9 +168,25 @@ jobs:
     runs-on: ubuntu-24.04
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+      - name: Generate Android update manifest
+        run: |
+          VERSION_NAME=$(grep '^ANDROID_VERSION_NAME=' version.properties | cut -d= -f2)
+          VERSION_CODE=$(grep '^ANDROID_VERSION_CODE=' version.properties | cut -d= -f2)
+          APK="artifacts/android/AutoIPTV-${VERSION_NAME}-android.apk"
+          SHA256=$(sha256sum "$APK" | awk '{print $1}')
+          cat > artifacts/android/update.json <<JSON
+          {
+            "versionCode": ${VERSION_CODE},
+            "versionName": "${VERSION_NAME}",
+            "apkUrl": "https://github.com/${GITHUB_REPOSITORY}/releases/download/nightly/AutoIPTV-${VERSION_NAME}-android.apk",
+            "sha256": "${SHA256}"
+          }
+          JSON
+          echo "Manifest:" && cat artifacts/android/update.json
       - name: Publish nightly pre-release
         uses: softprops/action-gh-release@v2
         with:
@@ -180,9 +205,26 @@ jobs:
     runs-on: ubuntu-24.04
     if: startsWith(github.ref, 'refs/tags/')
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+      - name: Generate Android update manifest
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION_NAME=$(grep '^ANDROID_VERSION_NAME=' version.properties | cut -d= -f2)
+          VERSION_CODE=$(grep '^ANDROID_VERSION_CODE=' version.properties | cut -d= -f2)
+          APK="artifacts/android/AutoIPTV-${VERSION_NAME}-android.apk"
+          SHA256=$(sha256sum "$APK" | awk '{print $1}')
+          cat > artifacts/android/update.json <<JSON
+          {
+            "versionCode": ${VERSION_CODE},
+            "versionName": "${VERSION_NAME}",
+            "apkUrl": "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/AutoIPTV-${VERSION_NAME}-android.apk",
+            "sha256": "${SHA256}"
+          }
+          JSON
+          echo "Manifest:" && cat artifacts/android/update.json
       - name: Publish versioned release
         uses: softprops/action-gh-release@v2
         with:

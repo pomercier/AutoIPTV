@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
+import com.tv.autoiptv.BuildConfig
 import com.tv.autoiptv.data.local.SyncStatus
 import com.tv.autoiptv.data.repository.ChannelDeduplicator
 import com.tv.autoiptv.data.repository.DefaultSources
@@ -328,12 +329,14 @@ import kotlinx.coroutines.launch
         // --- SECTION APPLICATION ---
         Spacer(Modifier.height(6.dp))
         Text("Application", fontSize = 20.sp, color = Accent)
+        Text("Version installée : ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", color = Muted, fontSize = 14.sp)
         if (updateConfigured) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ActionLabel("Vérifier la mise à jour APK", onClick = checkUpdate)
-                if (update != null) ActionLabel("Installer la version ${update.versionCode}", onClick = installUpdate)
+                if (update != null) ActionLabel("Télécharger et installer ${update.versionName}", onClick = installUpdate)
             }
             if (updateMessage != null) Text(updateMessage, color = Muted)
+            Text("Vérification automatique au démarrage via GitHub Releases.", color = Muted, fontSize = 12.sp)
         } else Text("Mises à jour APK : manifeste non configuré.", color = Muted)
         Text("Aucun compte • Aucune télémétrie • Sources publiques modifiables", color = Muted)
     }

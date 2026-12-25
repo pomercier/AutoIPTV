@@ -15,7 +15,7 @@ import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
 
-data class Update(val versionCode: Long, val url: String, val sha256: String)
+data class Update(val versionCode: Long, val versionName: String, val url: String, val sha256: String)
 class UpdateChecker(private val context: Context) {
     val configured get() = BuildConfig.UPDATE_MANIFEST_URL.isNotBlank()
     suspend fun check(): Update? = withContext(Dispatchers.IO) {
@@ -24,7 +24,12 @@ class UpdateChecker(private val context: Context) {
             check(r.isSuccessful && r.request.url.isHttps) { "Manifeste inaccessible" }
             val body = r.body ?: error("Manifeste vide")
             val obj = JSONObject(LimitedInput(body.byteStream(), 64 * 1024L).reader().readText())
-            val update = Update(obj.getLong("versionCode"), obj.getString("apkUrl"), obj.getString("sha256").lowercase())
+            val update = Update(
+                obj.getLong("versionCode"),
+                obj.optString("versionName", obj.getLong("versionCode").toString()),
+                obj.getString("apkUrl"),
+                obj.getString("sha256").lowercase()
+            )
             require(update.url.startsWith("https://") && update.sha256.matches(Regex("[a-f0-9]{64}"))) { "Manifeste invalide" }
             update.takeIf { it.versionCode > BuildConfig.VERSION_CODE }
         }

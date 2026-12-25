@@ -24,7 +24,10 @@ android {
         versionCode = appVersionCode
         versionName = appVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "UPDATE_MANIFEST_URL", "\"\"")
+        val updateManifestUrl = (project.findProperty("UPDATE_MANIFEST_URL") as String?)
+            ?: System.getenv("UPDATE_MANIFEST_URL")
+            ?: "https://github.com/pomercier/AutoIPTV/releases/latest/download/update.json"
+        buildConfigField("String", "UPDATE_MANIFEST_URL", "\"$updateManifestUrl\"")
     }
 
     buildFeatures {

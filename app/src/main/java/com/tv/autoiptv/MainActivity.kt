@@ -6,10 +6,22 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import androidx.work.WorkManager
@@ -17,6 +29,7 @@ import androidx.work.WorkInfo
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.tv.material3.Text
 import com.tv.autoiptv.data.local.Channel
 import com.tv.autoiptv.player.ExoPlayerManager
 import com.tv.autoiptv.player.StreamHealthTracker
@@ -96,13 +109,33 @@ private val healthScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     var update by remember { mutableStateOf<Update?>(null) }
     var updateMessage by remember { mutableStateOf<String?>(null) }
     var checking by remember { mutableStateOf(false) }
+    var updateDismissed by remember { mutableStateOf(false) }
     suspend fun checkUpdate() {
         if (checking) return
         checking = true
-        try { update = checker.check(); updateMessage = if (update == null) "Application à jour." else "Nouvelle version disponible." }
-        catch (e: CancellationException) { throw e }
+        try {
+            val found = checker.check()
+            update = found
+            updateDismissed = false
+            updateMessage = if (found == null) "Application à jour."
+            else "Nouvelle version ${found.versionName} (code ${found.versionCode}) disponible."
+        } catch (e: CancellationException) { throw e }
         catch (e: Exception) { updateMessage = e.message ?: "Vérification impossible" }
         finally { checking = false }
+    }
+    fun installUpdate() {
+        val selected = update ?: return
+        if (checking) return
+        scope.launch {
+            checking = true
+            try {
+                updateMessage = "Téléchargement de la mise à jour…"
+                val apk = checker.download(selected)
+                updateMessage = if (checker.install(apk)) "Confirmez l’installation Android." else "Autorisez l’installation, puis réessayez."
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { updateMessage = e.message ?: "Installation impossible" }
+            finally { checking = false }
+        }
     }
     LaunchedEffect(Unit) { if (checker.configured) checkUpdate() }
     Box(Modifier.fillMaxSize().background(Background)) {
@@ -120,17 +153,7 @@ private val healthScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
                 updateConfigured = checker.configured, update = update, updateMessage = updateMessage,
                 checkUpdate = { scope.launch { checkUpdate() } },
                 exportBackup = { repo.exportBackup() }, importBackup = { repo.importBackup(it) },
-                installUpdate = {
-                    val selected = update
-                    if (selected != null && !checking) scope.launch {
-                        checking = true
-                        try { updateMessage = "Téléchargement…"; val apk = checker.download(selected)
-                            updateMessage = if (checker.install(apk)) "Confirmez l’installation Android." else "Autorisez l’installation, puis réessayez." }
-                        catch (e: CancellationException) { throw e }
-                        catch (e: Exception) { updateMessage = e.message ?: "Installation impossible" }
-                        finally { checking = false }
-                    }
-                })
+                installUpdate = { installUpdate() })
         } else {
             BackHandler(language != null || country != null || category != null || onlyWithGuide || search.isNotBlank()) {
                 language = null; country = null; category = null; onlyWithGuide = false; search = ""
@@ -161,6 +184,52 @@ private val healthScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
                 play = { list, i -> queue = list; index = i },
                 openSettings = { settingsOpen = true }
             )
+        }
+
+        val pendingUpdate = update
+        if (pendingUpdate != null && !updateDismissed && c == null) {
+            UpdatePrompt(
+                version = "${pendingUpdate.versionName} (code ${pendingUpdate.versionCode})",
+                message = updateMessage,
+                busy = checking,
+                install = { installUpdate() },
+                dismiss = { updateDismissed = true }
+            )
+        }
+    }
+}
+
+@Composable
+private fun UpdatePrompt(
+    version: String,
+    message: String?,
+    busy: Boolean,
+    install: () -> Unit,
+    dismiss: () -> Unit
+) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    BackHandler(onBack = dismiss)
+    Box(
+        Modifier.fillMaxSize().background(Color(0xCC000000)).padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            Modifier.widthIn(max = 760.dp).background(Panel).border(2.dp, Accent).padding(28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Text("Mise à jour disponible", fontSize = 28.sp, color = Accent)
+            Text("Une nouvelle version d'AutoIPTV ($version) est disponible sur GitHub.", color = Color.White, fontSize = 18.sp)
+            Text("Téléchargez et installez la mise à jour automatiquement depuis l'application.", color = Muted, fontSize = 15.sp)
+            if (!message.isNullOrBlank()) Text(message, color = if (busy) Accent else Muted, fontSize = 14.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ActionLabel(
+                    if (busy) "Téléchargement / installation…" else "Télécharger et installer",
+                    Modifier.focusRequester(focus),
+                    onClick = { if (!busy) install() }
+                )
+                ActionLabel("Plus tard", onClick = dismiss)
+            }
         }
     }
 }

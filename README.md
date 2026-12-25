@@ -7,8 +7,8 @@
 **Android / Google TV / NVIDIA Shield** · **PC: Linux / Windows / macOS (Qt 6 + MPV)** · **No account** · **No telemetry**
 
 [![Release](https://img.shields.io/github/v/release/pomercier/AutoIPTV?label=release&color=00E5FF)](https://github.com/pomercier/AutoIPTV/releases/latest)
-[![Android](https://img.shields.io/badge/Android-1.0.7-3DDC84?logo=android&logoColor=white)](#-android--google-tv)
-[![PC](https://img.shields.io/badge/PC-1.2.4-41CD52?logo=qt&logoColor=white)](#-desktop-pc)
+[![Android](https://img.shields.io/badge/Android-1.0.8-3DDC84?logo=android&logoColor=white)](#-android--google-tv)
+[![PC](https://img.shields.io/badge/PC-1.2.5-41CD52?logo=qt&logoColor=white)](#-desktop-pc)
 [![License](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Compose%20TV-7F52FF?logo=kotlin&logoColor=white)](#-tech-stack)
 [![C++](https://img.shields.io/badge/C%2B%2B20-Qt%206-00599C?logo=cplusplus&logoColor=white)](#-tech-stack)
@@ -77,7 +77,8 @@ Most IPTV apps make you fight the interface. AutoIPTV focuses on the experience 
 - Includes: M3U/EPG URLs, settings, favorites, stream health state.
 
 ### 🔄 Updates & Privacy
-- Android: in-app GitHub release check + APK install flow.
+- Android: automatic GitHub release check on startup (via `update.json` published with releases) + in-app prompt to download and install the new APK.
+- Manual check/install also available in Settings.
 - **No account. No telemetry. No tracking.** Playback goes directly to stream sources.
 
 ---

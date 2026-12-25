@@ -375,7 +375,8 @@ qint64 xmlTime(const QString& s) {
         if (h > 23 || m > 59) return 0;
         sec = (h * 3600 + m * 60) * (z[0] == '-' ? -1 : 1);
     }
-    return QDateTime(dt.date(), dt.time(), QTimeZone::fromSecondsAheadOfUtc(sec)).toSecsSinceEpoch();
+    QDateTime utc(dt.date(), dt.time(), QTimeZone::UTC);
+    return utc.toSecsSinceEpoch() - sec;
 }
 
 static QString streamSampleText(const QByteArray& body, int maxBytes = 4096) {
@@ -1160,7 +1161,7 @@ static bool runProbeBatch(QList<ProbeJob>& jobs, bool& interrupted) {
     if (jobs.isEmpty()) return true;
     interrupted = false;
     std::atomic<int> next{0};
-    std::atomic<int> remaining{jobs.size()};
+    std::atomic<int> remaining{static_cast<int>(jobs.size())};
     QThread* owner = QThread::currentThread();
     const int timeout = probeTimeoutMs();
     const int workerCount = qMax(1, qMin(24, jobs.size()));
