@@ -131,6 +131,8 @@ cmake --build pc/build --config Release
 
 Requirements: Qt 6 (Core/Gui/Widgets/Network/Sql/OpenGLWidgets) + libmpv + CMake + a C++20 compiler.
 
+> **Packaging:** Linux AppImage is published in Releases. Windows/macOS desktop packaging is prepared via GitHub Actions workflow (`.github/workflows/release-desktop.yml`) because native binaries must be built on their target OS.
+
 ---
 
 ## 🧪 Tests

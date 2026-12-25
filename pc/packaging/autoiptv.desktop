@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=AutoIPTV
+Comment=IPTV TV guide and player
+Exec=autoiptv
+Icon=autoiptv
+Categories=AudioVideo;Video;Player;TV;
+Terminal=false

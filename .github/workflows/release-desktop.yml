@@ -1,0 +1,90 @@
+name: Build Desktop
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  linux-appimage:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ qt6-base-dev qt6-base-dev-tools qt6-multimedia-dev libmpv-dev libgl1-mesa-dev libssl-dev zlib1g-dev
+      - name: Build
+        run: |
+          cmake -S pc -B pc/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build pc/build -j$(nproc)
+      - name: Package AppImage
+        run: |
+          curl -L -o linuxdeploy.AppImage https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          curl -L -o linuxdeploy-plugin-qt.AppImage https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
+          chmod +x linuxdeploy*.AppImage
+          mkdir -p AppDir/usr/bin
+          cp pc/build/autoiptv AppDir/usr/bin/
+          export QMAKE=/usr/lib/qt6/bin/qmake
+          ./linuxdeploy.AppImage --appdir AppDir --executable AppDir/usr/bin/autoiptv --desktop-file pc/packaging/autoiptv.desktop --icon-file pc/packaging/autoiptv.png --plugin qt --output appimage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AutoIPTV-Linux-AppImage
+          path: AutoIPTV*.AppImage
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.7.*'
+          modules: 'qtmultimedia'
+      - name: Install mpv dev
+        shell: pwsh
+        run: |
+          $v='0.39.0'
+          Invoke-WebRequest -Uri "https://sourceforge.net/projects/mpv-player-windows/files/libmpv/mpv-dev-x86_64-$v.7z/download" -OutFile mpv.7z
+          7z x mpv.7z -ompvdev
+      - name: Build
+        shell: pwsh
+        run: |
+          cmake -S pc -B pc/build -DCMAKE_BUILD_TYPE=Release -DMPV_INCLUDE_DIR="${{ github.workspace }}/mpvdev/include" -DMPV_LIBRARY="${{ github.workspace }}/mpvdev/libmpv-2.lib"
+          cmake --build pc/build --config Release
+      - name: Package
+        shell: pwsh
+        run: |
+          mkdir dist
+          copy pc/build/Release/autoiptv.exe dist/ 2>$null; if(!$?) { copy pc/build/autoiptv.exe dist/ }
+          windeployqt --release dist/autoiptv.exe
+          copy mpvdev/libmpv-2.dll dist/
+          Compress-Archive -Path dist/* -DestinationPath AutoIPTV-Windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AutoIPTV-Windows-x64
+          path: AutoIPTV-Windows-x64.zip
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install deps
+        run: |
+          brew install qt@6 mpv cmake
+      - name: Build
+        run: |
+          cmake -S pc -B pc/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$(brew --prefix qt@6)"
+          cmake --build pc/build -j$(sysctl -n hw.ncpu)
+      - name: Package
+        run: |
+          mkdir -p dist/AutoIPTV.app/Contents/MacOS dist/AutoIPTV.app/Contents/Resources
+          cp pc/build/autoiptv dist/AutoIPTV.app/Contents/MacOS/
+          cp pc/packaging/Info.plist dist/AutoIPTV.app/Contents/ || true
+          "$(brew --prefix qt@6)/bin/macdeployqt" dist/AutoIPTV.app -always-overwrite || true
+          cd dist && zip -r ../AutoIPTV-macOS.zip AutoIPTV.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AutoIPTV-macOS
+          path: AutoIPTV-macOS.zip
