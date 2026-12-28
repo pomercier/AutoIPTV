@@ -1,4 +1,4 @@
-# AutoIPTV PC — 1.2.5 (GPL-3.0-only)
+# AutoIPTV PC — 1.2.6 (GPL-3.0-only)
 
 Native Linux x86-64 desktop app (Qt 6 + libmpv). It shares the same core logic as the Android app: M3U parsing/dedup, XMLTV EPG, channel/EPG matching, stream health checks, and portable backup.
 
@@ -43,8 +43,8 @@ PC version comes from the root `version.properties` (shared with Android) and is
 - Keyboard/remote-mapped keys: arrows/Enter to navigate. Long Enter (650 ms) or `F`: favorite.
 - Guide preview appears in the top-left (title/time/progress). Preview volume is configurable in Settings (muted or ±10%, default 50%). It does not change fullscreen system volume.
 - Search is accent/case/space-insensitive (channels and program titles/descriptions).
-- Settings: backup/restore (UTF-8 text format compatible with Android), time zone, language.
-- Fullscreen playback: Up/Down zap, Enter/Left/Space OSD (5s), Right/I/Menu tracks, `F` favorite, Esc back to guide. `F11` toggles fullscreen in guide.
+- Settings: backup/restore (UTF-8 text format compatible with Android), time zone, language, and video recording destination (any folder or internal/external drive on Linux, Windows, macOS).
+- Fullscreen playback: `Space`/`P` live pause & indefinite delayed playback (disk-backed timeshift), `←`/`]` seek ±15 s, `L` jump back to live, `K` live lossless recording to open Matroska (`.mkv`), Up/Down zap, Enter OSD (5s), Right/I/Menu tracks, `F` favorite, `R` reload, Esc back to guide. `F11` toggles fullscreen in guide.
 
 ## Sync & Health
 

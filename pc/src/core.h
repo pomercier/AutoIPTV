@@ -13,6 +13,7 @@ struct Config {
     int previewVolume = 50;
     QString timeZone = "America/Toronto";   // "auto" or IANA zone / UTC offset id
     QString language = "auto";   // "auto", "fr", "en"
+    QString recordingDir;        // empty => defaultRecordingDir()
 };
 
 struct Channel {
@@ -47,6 +48,8 @@ enum class StreamVerdict { Ok, Dead, Unreachable };
 StreamVerdict classifyStreamResponse(int httpStatus, const QByteArray& body, const QString& contentType, QString* reason = nullptr);
 bool isHlsResponse(const QByteArray& body, const QString& contentType, QString* reason = nullptr);
 QString hlsFirstUri(const QByteArray& body, const QUrl& baseUrl);
+QString resolveHighestHlsVariant(const QByteArray& body, const QUrl& baseUrl, bool* isMaster = nullptr, bool* hasSeparateAudio = nullptr);
+QString resolvePlayableHlsUrl(const QString& url, const QString& userAgent, const QString& referer, int timeoutMs = 1500);
 constexpr qint64 HEALTH_RETRY_BASE_SEC = 24LL * 60 * 60;
 constexpr qint64 HEALTH_RETRY_MAX_SEC = 7LL * 24 * 60 * 60;
 qint64 healthRetryDelaySec(int failures);
@@ -58,6 +61,22 @@ struct BackupData {
 };
 QString encodeBackup(const Config& config, const QList<Channel>& channels);
 BackupData decodeBackup(const QString& text);
+
+struct StorageVolume {
+    QString name;
+    QString rootPath;
+    qint64 bytesAvailable = 0;
+    qint64 bytesTotal = 0;
+    bool isRoot = false;
+};
+QString defaultRecordingDir();
+QString defaultTimeshiftDir();
+QList<StorageVolume> availableStorageVolumes();
+QString formatByteSize(qint64 bytes);
+QString formatDurationHms(qint64 totalSeconds);
+QString sanitizeFileComponent(const QString& raw, int maxLen = 64);
+QString buildRecordingFilePath(const QString& dirPath, const QString& channelName, const QString& programTitle = {}, const QDateTime& timestamp = QDateTime::currentDateTime());
+bool prepareWritableDirectory(const QString& dirPath, QString* error = nullptr, qint64* availableBytes = nullptr);
 
 QList<Channel> parseM3u(QIODevice& dev, const QUrl& base);
 QList<Channel> mergePlaylist(const QList<Channel>& fresh, const QList<Channel>& old);

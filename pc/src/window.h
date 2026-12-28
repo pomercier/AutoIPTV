@@ -16,10 +16,12 @@ class Window : public QMainWindow {
     QThread workerThread; Synchronizer* worker=nullptr; bool syncing=false,pendingForce=false;
     QStackedWidget* pages; QWidget *guidePage,*settingsPage,*playerPage;
     QListWidget* list; QWidget* header; QLabel *count,*empty,*status,*message,*osdName,*osdProgram,*osdNext,*osdTimes;
-    QLabel* osdLogo; QProgressBar* progress;
-    QWidget* osd; Player* player; Player* preview=nullptr; QLabel* previewCaption=nullptr; QWidget* previewHost=nullptr;
-    QTimer previewTimer; QString previewChannelId,previewChannelUrl;
+    QLabel *osdLogo,*osdTimeshiftBadge=nullptr,*osdRecBadge=nullptr,*osdToast=nullptr; QProgressBar* progress;
+    QWidget *osd,*videoHitArea=nullptr; Player* player; Player* preview=nullptr; QLabel* previewCaption=nullptr; QWidget* previewHost=nullptr;
+    QPushButton *osdPauseBtn=nullptr,*osdBackBtn=nullptr,*osdFwdBtn=nullptr,*osdLiveBtn=nullptr,*osdRecBtn=nullptr,*osdDestBtn=nullptr,*osdTracksBtn=nullptr,*osdGuideBtn=nullptr;
+    QTimer previewTimer,toastTimer; QString previewChannelId,previewChannelUrl;
     QLineEdit *search,*newM3u,*newEpg; QPushButton *hide,*force,*guideOnly,*clearBtn,*moreM3u,*detWatch,*detFav,*previewMute,*previewDown,*previewUp;
+    QLabel *recDirLabel=nullptr; QPushButton *recBrowseBtn=nullptr,*recOpenBtn=nullptr,*recDefaultBtn=nullptr,*recRefreshDrivesBtn=nullptr; QHBoxLayout *recDrivesLay=nullptr;
     QComboBox *langBox,*countryBox,*tzBox=nullptr,*appLangBox=nullptr; QLabel *note,*clock,*detHead,*detTitle,*detDesc,*detStatus; QProgressBar* detBar;
     QVBoxLayout *m3uRows,*epgRows; QHBoxLayout* pillLay; QString pillSig;
     QString category,language,country; bool onlyGuide=false,showAllM3u=false; int hx=0,playIndex=-1; qint64 selMid=0;
@@ -27,7 +29,7 @@ class Window : public QMainWindow {
     QNetworkAccessManager logos; QHash<QString,QPixmap> logoCache; QSet<QString> pendingLogos;
     QTimer refreshTimer,syncTimer,osdTimer; QElapsedTimer pressTimer; bool demo=false;
     bool wasFullscreen=false;
-    void buildGuide();void buildSettings();void buildPlayer();void refresh();void refreshSettings();void openSettings();void play(int);void zap(int);void leavePlayer();void showOsd();void tracks();void requestSync(bool forceAll=false);void persist();void addUrl(QLineEdit*,QStringList&,bool front);void toggleFavorite(int);void updatePlayer();void updateDetail();void updatePreview();void stopPreview();void setScrollX(int);void scrollNow();void ensureVisible(const Program&);int maxScroll() const;
+    void buildGuide();void buildSettings();void buildPlayer();void refresh();void refreshSettings();void openSettings();void play(int);void zap(int);void leavePlayer();void showOsd();void tracks();void requestSync(bool forceAll=false);void persist();void addUrl(QLineEdit*,QStringList&,bool front);void toggleFavorite(int);void updatePlayer();void updatePlayerHud();void toggleRecording();void chooseRecordingDestination(QWidget* anchor=nullptr);void browseRecordingDirectory(const QString& startDir={});void refreshRecordingDrives();void showToast(const QString& text,int ms=4000);void updateDetail();void updatePreview();void stopPreview();void setScrollX(int);void scrollNow();void ensureVisible(const Program&);int maxScroll() const;
     QStringList sources() const;
     void syncFinished(const QString&);
     bool eventFilter(QObject*,QEvent*) override;
@@ -44,4 +46,7 @@ public:
     const Program* selectedProgram(int row) const;
     QString zone() const { return config.timeZone; }
     QString L(const QString& key) const { return trUi(appLang(config.language), key); }
+    QString recordingDirectory() const { return config.recordingDir.isEmpty() ? defaultRecordingDir() : config.recordingDir; }
+    void setRecordingDirectory(const QString& dir);
+    Player* mainPlayer() const { return player; }
 };

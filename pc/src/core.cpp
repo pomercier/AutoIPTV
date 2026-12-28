@@ -13,6 +13,9 @@
 #include <QThread>
 #include <atomic>
 #include <QFileDevice>
+#include <QStorageInfo>
+#include <QStandardPaths>
+#include <QTemporaryFile>
 
 static void require(bool ok, const QString& msg) { if (!ok) throw std::runtime_error(msg.toStdString()); }
 static QString hash(const QString& s) { return QString::fromLatin1(QCryptographicHash::hash(s.toUtf8(), QCryptographicHash::Sha256).toHex()); }
@@ -1363,4 +1366,246 @@ void Synchronizer::synchronize(Config cfg, bool playlist, bool epg, bool health)
         errors << QString::fromUtf8(e.what());
     }
     emit finished(errors.isEmpty() ? "Synchronisation terminée" : errors.join(" • "));
+}
+
+QString defaultRecordingDir() {
+    QString base = QStandardPaths::writableLocation(QStandardPaths::MoviesLocation);
+    if (base.isEmpty()) base = QDir::homePath();
+    return QDir::cleanPath(base + "/AutoIPTV");
+}
+
+QString defaultTimeshiftDir() {
+    QString base = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    if (base.isEmpty()) base = QDir::tempPath();
+    return QDir::cleanPath(base + "/timeshift");
+}
+
+QString formatByteSize(qint64 bytes) {
+    if (bytes < 0) bytes = 0;
+    const double b = static_cast<double>(bytes);
+    if (bytes >= 1024LL * 1024 * 1024 * 1024) return QString::number(b / (1024.0 * 1024.0 * 1024.0 * 1024.0), 'f', 2) + " To";
+    if (bytes >= 1024LL * 1024 * 1024) return QString::number(b / (1024.0 * 1024.0 * 1024.0), 'f', 1) + " Go";
+    if (bytes >= 1024LL * 1024) return QString::number(b / (1024.0 * 1024.0), 'f', 1) + " Mo";
+    if (bytes >= 1024LL) return QString::number(b / 1024.0, 'f', 0) + " Ko";
+    return QString::number(bytes) + " o";
+}
+
+QString formatDurationHms(qint64 totalSeconds) {
+    if (totalSeconds < 0) totalSeconds = 0;
+    const qint64 h = totalSeconds / 3600;
+    const qint64 m = (totalSeconds % 3600) / 60;
+    const qint64 s = totalSeconds % 60;
+    if (h > 0) return QString("%1:%2:%3").arg(h, 2, 10, QChar('0')).arg(m, 2, 10, QChar('0')).arg(s, 2, 10, QChar('0'));
+    return QString("%1:%2").arg(m, 2, 10, QChar('0')).arg(s, 2, 10, QChar('0'));
+}
+
+QList<StorageVolume> availableStorageVolumes() {
+    static const QSet<QByteArray> ignoredFs = {
+        "tmpfs", "devtmpfs", "ramfs", "squashfs", "overlay", "proc", "sysfs",
+        "cgroup", "cgroup2", "efivarfs", "autofs", "tracefs", "debugfs",
+        "pstore", "mqueue", "hugetlbfs", "bpf", "binfmt_misc", "nsfs",
+        "fuse.portal", "fuse.gvfsd-fuse", "fuse.revokefs-fuse", "fusectl",
+        "securityfs", "configfs", "devpts", "rpc_pipefs", "sunrpc", "devfs"
+    };
+    QList<StorageVolume> out;
+    QSet<QString> seen;
+    for (const auto& vol : QStorageInfo::mountedVolumes()) {
+        if (!vol.isValid() || !vol.isReady() || vol.isReadOnly()) continue;
+        if (vol.bytesTotal() <= 0) continue;
+        const QString root = QDir::cleanPath(vol.rootPath());
+        if (root.isEmpty() || seen.contains(root)) continue;
+        const QByteArray fs = vol.fileSystemType().toLower();
+        if (ignoredFs.contains(fs)) continue;
+#if defined(Q_OS_LINUX)
+        if (!vol.isRoot()) {
+            if (root == "/boot" || root.startsWith("/boot/") ||
+                root.startsWith("/snap/") || root.startsWith("/sys/") ||
+                root.startsWith("/proc/") || root.startsWith("/dev/") ||
+                root.startsWith("/run/user/") || root.startsWith("/var/lib/docker") ||
+                root.startsWith("/var/lib/containers")) {
+                continue;
+            }
+        }
+#elif defined(Q_OS_MACOS)
+        if (!vol.isRoot() && !root.startsWith("/Volumes/")) continue;
+#endif
+        seen.insert(root);
+        StorageVolume item;
+        item.rootPath = root;
+        item.bytesAvailable = vol.bytesAvailable();
+        item.bytesTotal = vol.bytesTotal();
+        item.isRoot = vol.isRoot();
+        QString label = vol.displayName().trimmed();
+        if (label.isEmpty() || label == root) {
+            if (vol.isRoot()) label = QStringLiteral("Disque principal");
+            else label = QFileInfo(root).fileName().isEmpty() ? root : QFileInfo(root).fileName();
+        }
+        item.name = label;
+        out.append(item);
+    }
+    std::stable_sort(out.begin(), out.end(), [](const StorageVolume& a, const StorageVolume& b) {
+        if (a.isRoot != b.isRoot) return a.isRoot;
+        return a.rootPath < b.rootPath;
+    });
+    return out;
+}
+
+QString sanitizeFileComponent(const QString& raw, int maxLen) {
+    QString s = raw.trimmed();
+    QString out;
+    out.reserve(s.size());
+    for (const QChar ch : s) {
+        const ushort code = ch.unicode();
+        if (code < 0x20 || ch == '/' || ch == '\\' || ch == ':' || ch == '*' ||
+            ch == '?' || ch == '"' || ch == '<' || ch == '>' || ch == '|') {
+            out.append(QChar('_'));
+        } else {
+            out.append(ch);
+        }
+    }
+    out.replace(QRegularExpression("\\s+"), "_");
+    out.replace(QRegularExpression("_+"), "_");
+    while (out.endsWith('.') || out.endsWith(' ') || out.endsWith('_')) out.chop(1);
+    while (out.startsWith('.') || out.startsWith(' ') || out.startsWith('_')) out.remove(0, 1);
+    if (maxLen > 0 && out.size() > maxLen) {
+        out.truncate(maxLen);
+        while (out.endsWith('.') || out.endsWith(' ') || out.endsWith('_')) out.chop(1);
+    }
+    static const QSet<QString> reserved = {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
+    };
+    if (out.isEmpty() || reserved.contains(out.toUpper())) out = QStringLiteral("enregistrement");
+    return out;
+}
+
+QString buildRecordingFilePath(const QString& dirPath, const QString& channelName, const QString& programTitle, const QDateTime& timestamp) {
+    const QString cleanDir = QDir::cleanPath(dirPath.trimmed().isEmpty() ? defaultRecordingDir() : dirPath.trimmed());
+    QString base = sanitizeFileComponent(channelName, 48);
+    const QString prog = programTitle.trimmed();
+    if (!prog.isEmpty() && prog != QStringLiteral("Programme non disponible") && prog != QStringLiteral("Horaire non disponible")) {
+        base += QStringLiteral("_") + sanitizeFileComponent(prog, 48);
+    }
+    const QDateTime dt = timestamp.isValid() ? timestamp : QDateTime::currentDateTime();
+    base += QStringLiteral("_") + dt.toString(QStringLiteral("yyyy-MM-dd_HH-mm-ss"));
+    QDir dir(cleanDir);
+    QString candidate = dir.filePath(base + QStringLiteral(".mkv"));
+    int suffix = 2;
+    while (QFileInfo::exists(candidate)) {
+        candidate = dir.filePath(QString("%1_%2.mkv").arg(base).arg(suffix++));
+    }
+    return QDir::cleanPath(candidate);
+}
+
+bool prepareWritableDirectory(const QString& dirPath, QString* error, qint64* availableBytes) {
+    const QString cleanDir = QDir::cleanPath(dirPath.trimmed());
+    if (cleanDir.isEmpty()) {
+        if (error) *error = QStringLiteral("Aucun dossier de destination sélectionné.");
+        return false;
+    }
+    QDir dir(cleanDir);
+    if (!dir.exists() && !QDir().mkpath(cleanDir)) {
+        if (error) *error = QString("Impossible de créer le dossier : %1").arg(cleanDir);
+        return false;
+    }
+    QTemporaryFile probe(dir.filePath(QStringLiteral(".autoiptv-write-test-XXXXXX")));
+    probe.setAutoRemove(true);
+    if (!probe.open()) {
+        if (error) *error = QString("Dossier non accessible en écriture : %1").arg(cleanDir);
+        return false;
+    }
+    probe.close();
+    QStorageInfo storage(cleanDir);
+    if (storage.isValid() && storage.isReady()) {
+        const qint64 avail = storage.bytesAvailable();
+        if (availableBytes) *availableBytes = avail;
+        if (avail >= 0 && avail < 16LL * 1024 * 1024) {
+            if (error) *error = QString("Espace disque insuffisant (%1 disponibles).").arg(formatByteSize(avail));
+            return false;
+        }
+    } else if (availableBytes) {
+        *availableBytes = -1;
+    }
+    return true;
+}
+
+QString resolveHighestHlsVariant(const QByteArray& body, const QUrl& baseUrl, bool* isMaster, bool* hasSeparateAudio) {
+    if (isMaster) *isMaster = false;
+    if (hasSeparateAudio) *hasSeparateAudio = false;
+    if (!baseUrl.isValid()) return {};
+    const QString text = streamSampleText(body, 131072);
+    if (!text.contains(QStringLiteral("#EXTM3U"), Qt::CaseInsensitive)) return {};
+    const QStringList rawLines = text.split(QRegularExpression("[\\r\\n]+"), Qt::SkipEmptyParts);
+    bool master = false;
+    bool sepAudio = false;
+    for (const QString& raw : rawLines) {
+        const QString line = raw.trimmed();
+        if (line.startsWith(QStringLiteral("#EXT-X-STREAM-INF:"), Qt::CaseInsensitive)) master = true;
+        if (line.startsWith(QStringLiteral("#EXT-X-MEDIA:"), Qt::CaseInsensitive) &&
+            line.contains(QStringLiteral("TYPE=AUDIO"), Qt::CaseInsensitive) &&
+            line.contains(QStringLiteral("URI="), Qt::CaseInsensitive)) {
+            sepAudio = true;
+        }
+    }
+    if (isMaster) *isMaster = master;
+    if (hasSeparateAudio) *hasSeparateAudio = sepAudio;
+    if (!master || sepAudio) return {};
+
+    QRegularExpression bwRe(QStringLiteral("(?:^|,)\\s*(?:AVERAGE-)?BANDWIDTH=(\\d+)"), QRegularExpression::CaseInsensitiveOption);
+    QRegularExpression resRe(QStringLiteral("RESOLUTION=\\d+x(\\d+)"), QRegularExpression::CaseInsensitiveOption);
+    qint64 bestBw = -1;
+    int bestHeight = -1;
+    QString bestUri;
+    bool expectUri = false;
+    qint64 curBw = 0;
+    int curHeight = 0;
+    for (const QString& raw : rawLines) {
+        const QString line = raw.trimmed();
+        if (line.isEmpty()) continue;
+        if (line.startsWith(QStringLiteral("#EXT-X-STREAM-INF:"), Qt::CaseInsensitive)) {
+            expectUri = true;
+            curBw = 0; curHeight = 0;
+            // Prefer exact BANDWIDTH over AVERAGE-BANDWIDTH if both exist
+            QRegularExpression exactBw(QStringLiteral("(?:^|,)\\s*BANDWIDTH=(\\d+)"), QRegularExpression::CaseInsensitiveOption);
+            auto mExact = exactBw.match(line);
+            if (mExact.hasMatch()) curBw = mExact.captured(1).toLongLong();
+            else {
+                auto mAny = bwRe.match(line);
+                if (mAny.hasMatch()) curBw = mAny.captured(1).toLongLong();
+            }
+            auto mRes = resRe.match(line);
+            if (mRes.hasMatch()) curHeight = mRes.captured(1).toInt();
+        } else if (expectUri && !line.startsWith('#')) {
+            expectUri = false;
+            const QUrl resolved = baseUrl.resolved(QUrl(line));
+            if (resolved.isValid() && (resolved.scheme() == QStringLiteral("http") || resolved.scheme() == QStringLiteral("https") || resolved.isLocalFile())) {
+                if (curBw > bestBw || (curBw == bestBw && curHeight > bestHeight)) {
+                    bestBw = curBw;
+                    bestHeight = curHeight;
+                    bestUri = resolved.isLocalFile() ? resolved.toLocalFile() : resolved.toString(QUrl::FullyEncoded);
+                }
+            }
+        }
+    }
+    return bestUri;
+}
+
+QString resolvePlayableHlsUrl(const QString& url, const QString& userAgent, const QString& referer, int timeoutMs) {
+    const QUrl u(url.trimmed());
+    if (!u.isValid() || u.host().isEmpty() || (u.scheme() != QStringLiteral("http") && u.scheme() != QStringLiteral("https"))) {
+        return url;
+    }
+    const QString pathLower = u.path().toLower();
+    if (pathLower.endsWith(QStringLiteral(".ts")) || pathLower.endsWith(QStringLiteral(".mp4")) ||
+        pathLower.endsWith(QStringLiteral(".mkv")) || pathLower.endsWith(QStringLiteral(".mpd")) ||
+        pathLower.endsWith(QStringLiteral(".webm")) || pathLower.endsWith(QStringLiteral(".flv"))) {
+        return url;
+    }
+    const QByteArray ua = userAgent.isEmpty() ? QByteArray("AutoIPTV/1.0") : userAgent.toUtf8();
+    const RawHttpResponse r = rawHttpGet(u, ua, referer.toUtf8(), 131072, qBound(400, timeoutMs, 5000), nullptr);
+    if (r.timedOut || r.status < 200 || r.status >= 300 || r.body.isEmpty()) return url;
+    const QUrl finalUrl = r.finalUrl.isValid() ? r.finalUrl : u;
+    const QString variant = resolveHighestHlsVariant(r.body, finalUrl);
+    return variant.isEmpty() ? url : variant;
 }

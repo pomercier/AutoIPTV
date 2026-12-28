@@ -1,5 +1,7 @@
 #include "window.h"
 #include "version.h"
+#include <QDesktopServices>
+#include <QStorageInfo>
 #include <algorithm>
 static const QColor BG("#070A0F"), PANEL("#101520"), PANELLIGHT("#171F2E"), ACCENT("#00E5FF"), EMERALD("#00E676"), MUTED("#94A3B8"), HAIR(255,255,255,26);
 static const QString FAV = QStringLiteral("★ Favoris");
@@ -97,6 +99,7 @@ QMenu{background:#101520;} QMenu::item:selected{background:#0E3A44;})");
     config.previewMuted=prefs.value("previewMuted",false).toBool();config.previewVolume=qBound(0,prefs.value("previewVolume",50).toInt(),100);
     config.timeZone=prefs.value("timeZone","America/Toronto").toString().trimmed(); if(config.timeZone.isEmpty()) config.timeZone="America/Toronto";
     config.language=prefs.value("language","auto").toString().trimmed(); if(config.language.isEmpty()) config.language="auto";
+    config.recordingDir=prefs.value("recordingDir","").toString().trimmed();
     pages=new QStackedWidget;setCentralWidget(pages);buildGuide();buildSettings();buildPlayer();pages->setCurrentWidget(guidePage);
     qApp->installEventFilter(this);refresh();
     worker=new Synchronizer(dbPath);worker->moveToThread(&workerThread);connect(&workerThread,&QThread::finished,worker,&QObject::deleteLater);connect(worker,&Synchronizer::finished,this,&Window::syncFinished);workerThread.start();
@@ -124,7 +127,7 @@ void Window::buildGuide(){
     auto dl=new QHBoxLayout(det);dl->setContentsMargins(14,10,14,10);dl->setSpacing(14);
     previewHost=new QFrame;previewHost->setFixedSize(224,126);previewHost->setStyleSheet("background:#000;border:1px solid rgba(255,255,255,26);border-radius:10px;");
     auto previewStack=new QStackedLayout(previewHost);previewStack->setStackingMode(QStackedLayout::StackAll);previewStack->setContentsMargins(0,0,0,0);
-    preview=new Player(previewHost);preview->setMuted(config.previewMuted);preview->setVolume(config.previewVolume);preview->setFocusPolicy(Qt::NoFocus);previewStack->addWidget(preview);
+    preview=new Player(previewHost,false,false);preview->setMuted(config.previewMuted);preview->setVolume(config.previewVolume);preview->setFocusPolicy(Qt::NoFocus);previewStack->addWidget(preview);
     auto previewOverlay=new QWidget;previewOverlay->setAttribute(Qt::WA_TransparentForMouseEvents);previewOverlay->setAttribute(Qt::WA_TranslucentBackground);previewOverlay->setStyleSheet("background:transparent;");
     auto previewLayout=new QVBoxLayout(previewOverlay);previewLayout->setContentsMargins(0,0,0,0);previewLayout->addStretch();
     previewCaption=new QLabel("");previewCaption->setTextFormat(Qt::PlainText);previewCaption->setStyleSheet("background:rgba(0,0,0,190);color:#FFFFFF;font-size:11px;padding:5px 7px;");previewLayout->addWidget(previewCaption);
@@ -278,6 +281,24 @@ void Window::buildSettings(){
     connect(previewDown,&QPushButton::clicked,this,[this]{config.previewVolume=qBound(0,config.previewVolume-10,100);prefs.setValue("previewVolume",config.previewVolume);if(preview)preview->setVolume(config.previewVolume);refreshSettings();});
     connect(previewUp,&QPushButton::clicked,this,[this]{config.previewVolume=qBound(0,config.previewVolume+10,100);prefs.setValue("previewVolume",config.previewVolume);if(preview)preview->setVolume(config.previewVolume);refreshSettings();});
     layout->addWidget(label("Ce réglage s'applique uniquement à l'aperçu; la lecture plein écran garde le volume système.",12,"#94A3B8"));
+    layout->addWidget(label("Enregistrement vidéo (MKV sans perte)",20,"#00E5FF"));
+    recDirLabel=label("",13,"#E2E8F0");recDirLabel->setWordWrap(true);layout->addWidget(recDirLabel);
+    auto recBtnRow=new QHBoxLayout;
+    recBrowseBtn=button("📁 Choisir un dossier…");
+    recOpenBtn=button("📂 Ouvrir le dossier");
+    recDefaultBtn=button("↺ Dossier par défaut");
+    recRefreshDrivesBtn=button("🔄 Actualiser les disques");
+    recBtnRow->addWidget(recBrowseBtn);recBtnRow->addWidget(recOpenBtn);recBtnRow->addWidget(recDefaultBtn);recBtnRow->addWidget(recRefreshDrivesBtn);recBtnRow->addStretch();
+    layout->addLayout(recBtnRow);
+    connect(recBrowseBtn,&QPushButton::clicked,this,[this]{browseRecordingDirectory();});
+    connect(recOpenBtn,&QPushButton::clicked,this,[this]{const QString dir=recordingDirectory();QDir().mkpath(dir);QDesktopServices::openUrl(QUrl::fromLocalFile(dir));});
+    connect(recDefaultBtn,&QPushButton::clicked,this,[this]{setRecordingDirectory(QString());note->setText("Dossier d'enregistrement réinitialisé par défaut.");});
+    connect(recRefreshDrivesBtn,&QPushButton::clicked,this,[this]{refreshRecordingDrives();note->setText("Liste des disques actualisée.");});
+    layout->addWidget(label("Disques internes et externes détectés (clic pour enregistrer sur ce disque) :",12,"#CBD5E1"));
+    auto drivesScroll=new QScrollArea;drivesScroll->setFixedHeight(46);drivesScroll->setWidgetResizable(true);drivesScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);drivesScroll->setFrameShape(QFrame::NoFrame);
+    auto drivesBox=new QWidget;recDrivesLay=new QHBoxLayout(drivesBox);recDrivesLay->setContentsMargins(0,2,0,2);recDrivesLay->setSpacing(6);drivesScroll->setWidget(drivesBox);
+    layout->addWidget(drivesScroll);
+    layout->addWidget(label("Format ouvert Matroska (.mkv), sans DRM ni réencodage : qualité originale maximale (vidéo, audio, sous-titres), compatible Linux, Windows, macOS, VLC, MPV et Kodi.",12,"#94A3B8"));
     layout->addWidget(label("Fuseau horaire du guide",20,"#00E5FF"));
     auto tzRow=new QHBoxLayout; tzBox=new QComboBox; tzBox->setMinimumWidth(360); tzBox->setFocusPolicy(Qt::StrongFocus);
     struct TzOpt { QString id; QString label; };
@@ -332,6 +353,21 @@ void Window::refreshSettings(){
     for(auto& s:statuses)if(s.type=="HEALTH"){QString info="jamais";if(s.success)info=QDateTime::fromSecsSinceEpoch(s.success).toString("yyyy-MM-dd HH:mm");if(!s.error.isEmpty())info+=" • "+s.error;text<<"Vérification des chaînes : "+info;}
     status->setText(text.join("\n"));force->setText(syncing?"Synchronisation en cours…":"Forcer la mise à jour maintenant");force->setEnabled(!syncing);hide->setText("Masquer les chaînes hors ligne : "+QString(config.hide?"OUI":"NON"));
     if(previewMute)previewMute->setText(config.previewMuted?"Son de l'aperçu : COUPÉ":QString("Son de l'aperçu : ACTIVÉ (%1 %)").arg(config.previewVolume));
+    if(recDirLabel){
+        const QString dir=recordingDirectory();
+        QString probePath=dir;
+        while(!probePath.isEmpty()&&!QFileInfo::exists(probePath)){
+            QString parent=QFileInfo(probePath).dir().absolutePath();
+            if(parent==probePath)break;
+            probePath=parent;
+        }
+        QStorageInfo storage(probePath.isEmpty()?QDir::homePath():probePath);
+        QString spaceInfo=(storage.isValid()&&storage.isReady())
+            ?QString(" • %1 disponibles").arg(formatByteSize(storage.bytesAvailable()))
+            :QString(" • Disque non monté ou indisponible");
+        recDirLabel->setText(QString("Destination : %1%2").arg(QDir::toNativeSeparators(dir),spaceInfo));
+    }
+    refreshRecordingDrives();
     if(tzBox){ int i=tzBox->findData(config.timeZone); if(i<0) i=tzBox->findData("auto"); if(i>=0) tzBox->setCurrentIndex(i); }
     if(appLangBox){ int i=appLangBox->findData(config.language); if(i<0) i=appLangBox->findData("auto"); if(i>=0) appLangBox->setCurrentIndex(i); }
     auto addRows=[&](QVBoxLayout* lay,const QStringList& urls,int shown,bool isM3u){
@@ -361,17 +397,246 @@ void Window::requestSync(bool forceAll){
 void Window::syncFinished(const QString& msg){syncing=false;refreshSettings();statusBar()->showMessage(msg,7000);if(pages->currentWidget()==guidePage)refresh();if(pendingForce){pendingForce=false;requestSync(true);}}
 void Window::buildPlayer(){
     playerPage=new QWidget;pages->addWidget(playerPage);auto stack=new QStackedLayout(playerPage);stack->setStackingMode(QStackedLayout::StackAll);stack->setContentsMargins(0,0,0,0);player=new Player;stack->addWidget(player);
-    auto overlay=new QWidget;overlay->setAttribute(Qt::WA_TransparentForMouseEvents);overlay->setStyleSheet("background:transparent;");stack->addWidget(overlay);stack->setCurrentWidget(overlay);auto layout=new QVBoxLayout(overlay);layout->setContentsMargins(0,25,0,0);
-    message=label("",18);message->setStyleSheet("background:#070A0F;color:white;padding:16px;border-radius:6px;");layout->addWidget(message,0,Qt::AlignHCenter);layout->addStretch();
-    osd=new QWidget;osd->setStyleSheet("background:rgba(16,21,29,240);");auto box=new QVBoxLayout(osd);box->setContentsMargins(28,22,28,22);auto r=new QHBoxLayout;osdLogo=label("");osdLogo->setFixedSize(60,60);r->addWidget(osdLogo);osdName=label("",30,"#00E5FF");r->addWidget(osdName,1);box->addLayout(r);osdProgram=label("",22);box->addWidget(osdProgram);progress=new QProgressBar;progress->setRange(0,1000);progress->setTextVisible(false);box->addWidget(progress);osdTimes=label("",14,"#94A3B8");box->addWidget(osdTimes);osdNext=label("",15,"#94A3B8");box->addWidget(osdNext);box->addWidget(label("↑ ↓ Zapping  •  OK Info  •  → Audio / sous-titres  •  Échap Guide",13,"#94A3B8"));layout->addWidget(osd);
-    osdTimer.setSingleShot(true);connect(&osdTimer,&QTimer::timeout,osd,&QWidget::hide);connect(player,&Player::message,this,[this](const QString& s){message->setText(s);message->setVisible(!s.isEmpty());});connect(player,&Player::health,this,[this](const Channel& c,bool ok){if(ok)store->healthy(c);else store->fail(c);});
+    auto overlay=new QWidget;overlay->setAttribute(Qt::WA_TranslucentBackground);overlay->setStyleSheet("background:transparent;");stack->addWidget(overlay);stack->setCurrentWidget(overlay);
+    auto layout=new QVBoxLayout(overlay);layout->setContentsMargins(20,18,20,0);layout->setSpacing(8);
+    // Top persistent status bar (timeshift / pause badge on left, messages center, REC badge on right)
+    auto topBar=new QHBoxLayout;topBar->setSpacing(12);
+    osdTimeshiftBadge=label("",13,"#FFFFFF");
+    osdTimeshiftBadge->setStyleSheet("background:rgba(245,158,11,225);color:#070A0F;font-weight:800;padding:7px 14px;border-radius:14px;");
+    osdTimeshiftBadge->setVisible(false);
+    topBar->addWidget(osdTimeshiftBadge,0,Qt::AlignLeft|Qt::AlignTop);
+    topBar->addStretch();
+    auto centerMsgs=new QVBoxLayout;centerMsgs->setSpacing(6);
+    message=label("",18);message->setStyleSheet("background:rgba(7,10,15,230);color:white;padding:12px 18px;border-radius:8px;border:1px solid rgba(255,255,255,30);");message->setVisible(false);
+    osdToast=label("",14,"#00E5FF");osdToast->setStyleSheet("background:rgba(16,21,32,235);color:#00E5FF;font-weight:600;padding:10px 16px;border-radius:8px;border:1px solid rgba(0,229,255,90);");osdToast->setVisible(false);
+    centerMsgs->addWidget(message,0,Qt::AlignHCenter);centerMsgs->addWidget(osdToast,0,Qt::AlignHCenter);
+    topBar->addLayout(centerMsgs);
+    topBar->addStretch();
+    osdRecBadge=label("",13,"#FFFFFF");
+    osdRecBadge->setStyleSheet("background:rgba(244,63,94,230);color:#FFFFFF;font-weight:800;padding:7px 14px;border-radius:14px;");
+    osdRecBadge->setVisible(false);
+    topBar->addWidget(osdRecBadge,0,Qt::AlignRight|Qt::AlignTop);
+    layout->addLayout(topBar);
+    // Clickable transparent area over video to toggle OSD / double-click fullscreen
+    videoHitArea=new QWidget;videoHitArea->setAttribute(Qt::WA_TranslucentBackground);videoHitArea->setStyleSheet("background:transparent;");videoHitArea->installEventFilter(this);
+    layout->addWidget(videoHitArea,1);
+    // Bottom interactive OSD
+    osd=new QWidget;osd->setStyleSheet("QWidget{background:rgba(16,21,29,240);border-top:1px solid rgba(255,255,255,26);} QLabel{background:transparent;border:0;}");
+    auto box=new QVBoxLayout(osd);box->setContentsMargins(28,18,28,18);box->setSpacing(6);
+    auto r=new QHBoxLayout;osdLogo=label("");osdLogo->setFixedSize(56,56);r->addWidget(osdLogo);osdName=label("",28,"#00E5FF");r->addWidget(osdName,1);box->addLayout(r);
+    osdProgram=label("",20);box->addWidget(osdProgram);
+    progress=new QProgressBar;progress->setRange(0,1000);progress->setTextVisible(false);box->addWidget(progress);
+    osdTimes=label("",13,"#94A3B8");box->addWidget(osdTimes);
+    osdNext=label("",14,"#94A3B8");box->addWidget(osdNext);
+    auto ctrl=new QHBoxLayout;ctrl->setSpacing(8);
+    auto mkOsdBtn=[&](const QString& text){auto b=button(text,osd);b->setFocusPolicy(Qt::NoFocus);return b;};
+    osdPauseBtn=mkOsdBtn("⏸ Pause");
+    osdBackBtn=mkOsdBtn("↺ −15 s");
+    osdFwdBtn=mkOsdBtn("↻ +15 s");
+    osdLiveBtn=mkOsdBtn("● Direct");
+    osdRecBtn=mkOsdBtn("● Enregistrer");
+    osdDestBtn=mkOsdBtn("📁 Dossier…");
+    osdTracksBtn=mkOsdBtn("🔊 Pistes");
+    osdGuideBtn=mkOsdBtn("← Guide");
+    for(auto b:{osdPauseBtn,osdBackBtn,osdFwdBtn,osdLiveBtn,osdRecBtn,osdDestBtn,osdTracksBtn,osdGuideBtn})ctrl->addWidget(b);
+    ctrl->addStretch();
+    box->addLayout(ctrl);
+    box->addWidget(label("Espace/P Pause live  •  ← / ] ±15 s  •  L Direct  •  K Enregistrer (.mkv)  •  ↑↓ Zapping  •  → Pistes  •  Échap Guide",12,"#94A3B8"));
+    layout->addWidget(osd);
+    connect(osdPauseBtn,&QPushButton::clicked,this,[this]{player->togglePause();showOsd();player->setFocus();});
+    connect(osdBackBtn,&QPushButton::clicked,this,[this]{player->seekRelative(-15.0);showOsd();player->setFocus();});
+    connect(osdFwdBtn,&QPushButton::clicked,this,[this]{player->seekRelative(15.0);showOsd();player->setFocus();});
+    connect(osdLiveBtn,&QPushButton::clicked,this,[this]{player->jumpToLive();showOsd();player->setFocus();});
+    connect(osdRecBtn,&QPushButton::clicked,this,[this]{toggleRecording();showOsd();player->setFocus();});
+    connect(osdDestBtn,&QPushButton::clicked,this,[this]{chooseRecordingDestination(osdDestBtn);player->setFocus();});
+    connect(osdTracksBtn,&QPushButton::clicked,this,[this]{tracks();});
+    connect(osdGuideBtn,&QPushButton::clicked,this,[this]{leavePlayer();});
+    osdTimer.setSingleShot(true);connect(&osdTimer,&QTimer::timeout,osd,&QWidget::hide);
+    toastTimer.setSingleShot(true);connect(&toastTimer,&QTimer::timeout,osdToast,&QWidget::hide);
+    connect(player,&Player::message,this,[this](const QString& s){message->setText(s);message->setVisible(!s.isEmpty());});
+    connect(player,&Player::health,this,[this](const Channel& c,bool ok){if(ok)store->healthy(c);else store->fail(c);});
+    connect(player,&Player::playbackStateChanged,this,&Window::updatePlayerHud);
+    connect(player,&Player::recordingChanged,this,[this](bool,const QString&,const QString& statusMsg){updatePlayerHud();if(!statusMsg.isEmpty())showToast(statusMsg,5000);});
+}
+void Window::showToast(const QString& text,int ms){
+    if(!osdToast)return;
+    osdToast->setText(text);osdToast->setVisible(!text.isEmpty());
+    if(!text.isEmpty())toastTimer.start(ms);
+}
+void Window::setRecordingDirectory(const QString& dir){
+    config.recordingDir=dir.trimmed();
+    prefs.setValue("recordingDir",config.recordingDir);
+    refreshSettings();
+    updatePlayerHud();
+}
+void Window::browseRecordingDirectory(const QString& startDir){
+    const QString initial=startDir.isEmpty()?recordingDirectory():startDir;
+    QString base=initial;
+    if(!QFileInfo::exists(base))base=QDir::homePath();
+    const QString chosen=QFileDialog::getExistingDirectory(this,"Choisir le dossier d'enregistrement vidéo",base,QFileDialog::ShowDirsOnly|QFileDialog::DontResolveSymlinks);
+    if(chosen.isEmpty())return;
+    setRecordingDirectory(chosen);
+    if(pages->currentWidget()==settingsPage&&note)note->setText(QString("Destination d'enregistrement : %1").arg(QDir::toNativeSeparators(chosen)));
+    else showToast(QString("Dossier d'enregistrement : %1").arg(QDir::toNativeSeparators(chosen)),4000);
+}
+static QString suggestedDirForVolume(const StorageVolume& v){
+    const QString home=QDir::cleanPath(QDir::homePath());
+    const QString root=QDir::cleanPath(v.rootPath);
+    if(v.isRoot||home==root||home.startsWith(root+(root.endsWith('/')?"":"/")))return defaultRecordingDir();
+    return QDir::cleanPath(QDir(root).filePath("AutoIPTV"));
+}
+void Window::refreshRecordingDrives(){
+    if(!recDrivesLay)return;
+    blank(recDrivesLay);
+    const QString currentDir=QDir::cleanPath(recordingDirectory());
+    const auto vols=availableStorageVolumes();
+    if(vols.isEmpty()){
+        recDrivesLay->addWidget(label("Aucun disque détecté.",12,"#94A3B8"));
+        recDrivesLay->addStretch();
+        return;
+    }
+    for(const auto& v:vols){
+        const QString targetDir=suggestedDirForVolume(v);
+        const QString icon=v.isRoot?QStringLiteral("💾"):QStringLiteral("🔌");
+        const QString text=QString("%1 %2 • %3 libres").arg(icon,v.name,formatByteSize(v.bytesAvailable));
+        auto b=button(text);
+        b->setProperty("pill",true);
+        b->setToolTip(QString("%1 (%2)").arg(QDir::toNativeSeparators(targetDir),formatByteSize(v.bytesAvailable)));
+#ifdef Q_OS_WIN
+        const bool isSelected=currentDir.compare(targetDir,Qt::CaseInsensitive)==0;
+#else
+        const bool isSelected=currentDir==targetDir;
+#endif
+        if(isSelected){b->setProperty("on",true);repolish(b);}
+        connect(b,&QPushButton::clicked,this,[this,targetDir,v]{
+            QString err;
+            if(prepareWritableDirectory(targetDir,&err,nullptr)){
+                setRecordingDirectory(targetDir);
+                if(note)note->setText(QString("Disque sélectionné : %1 → %2").arg(v.name,QDir::toNativeSeparators(targetDir)));
+            }else{
+                browseRecordingDirectory(v.rootPath);
+            }
+        });
+        recDrivesLay->addWidget(b);
+    }
+    recDrivesLay->addStretch();
+}
+void Window::chooseRecordingDestination(QWidget* anchor){
+    if(player&&player->isRecording()){
+        showToast("Arrêtez l'enregistrement en cours avant de changer de dossier.",3500);
+        return;
+    }
+    QMenu menu(this);
+    menu.setStyleSheet("QMenu{background:#101520;color:white;border:1px solid rgba(255,255,255,40);padding:6px;} QMenu::item{padding:7px 14px;} QMenu::item:selected{background:#0E3A44;}");
+    auto curAct=menu.addAction(QString("Actuel : %1").arg(QDir::toNativeSeparators(recordingDirectory())));
+    curAct->setEnabled(false);
+    menu.addSeparator();
+    auto browseAct=menu.addAction("📁 Parcourir un dossier… (Linux / Windows / macOS)");
+    connect(browseAct,&QAction::triggered,this,[this]{browseRecordingDirectory();});
+    auto defAct=menu.addAction(QString("↺ Dossier par défaut (%1)").arg(QDir::toNativeSeparators(defaultRecordingDir())));
+    connect(defAct,&QAction::triggered,this,[this]{setRecordingDirectory(QString());showToast("Destination : dossier par défaut",3000);});
+    const auto vols=availableStorageVolumes();
+    if(!vols.isEmpty()){
+        menu.addSeparator();
+        auto hdr=menu.addAction("Disques internes et externes :");
+        hdr->setEnabled(false);
+        for(const auto& v:vols){
+            const QString targetDir=suggestedDirForVolume(v);
+            const QString icon=v.isRoot?QStringLiteral("💾"):QStringLiteral("🔌");
+            auto act=menu.addAction(QString("%1 %2 (%3) — %4 libres").arg(icon,v.name,QDir::toNativeSeparators(v.rootPath),formatByteSize(v.bytesAvailable)));
+            connect(act,&QAction::triggered,this,[this,targetDir,v]{
+                QString err;
+                if(prepareWritableDirectory(targetDir,&err,nullptr)){
+                    setRecordingDirectory(targetDir);
+                    showToast(QString("Destination : %1 (%2)").arg(v.name,QDir::toNativeSeparators(targetDir)),4000);
+                }else{
+                    browseRecordingDirectory(v.rootPath);
+                }
+            });
+        }
+    }
+    const QPoint pos=anchor?anchor->mapToGlobal(QPoint(0,-menu.sizeHint().height()-6)):mapToGlobal(rect().center());
+    menu.exec(pos);
+    showOsd();
+}
+void Window::toggleRecording(){
+    if(!player||!player->isLoaded()){
+        showToast("Attendez le démarrage du flux pour enregistrer.",3000);
+        return;
+    }
+    if(player->isRecording()){
+        player->stopRecording();
+        return;
+    }
+    QString programTitle;
+    if(playIndex>=0&&playIndex<queue.size()){
+        auto t=now();
+        auto p=store->programs(queue[playIndex],t-3600,t+3600);
+        if(auto cur=current(p,t))programTitle=cur->title;
+    }
+    QString err;
+    if(!player->startRecording(recordingDirectory(),programTitle,&err)){
+        showToast(err.isEmpty()?QStringLiteral("Impossible de démarrer l'enregistrement."):err,5000);
+    }
+}
+void Window::updatePlayerHud(){
+    if(!player)return;
+    const bool loaded=player->isLoaded();
+    const bool paused=player->isPaused();
+    const bool delayed=player->isTimeshifted();
+    const qint64 delaySec=qMax<qint64>(0,qRound64(player->liveDelaySeconds()));
+    const bool rec=player->isRecording();
+    if(osdTimeshiftBadge){
+        if(paused){
+            osdTimeshiftBadge->setText(QString("⏸ EN PAUSE  •  Décalage −%1").arg(formatDurationHms(delaySec)));
+            osdTimeshiftBadge->setStyleSheet("background:rgba(245,158,11,235);color:#070A0F;font-weight:800;padding:7px 14px;border-radius:14px;");
+            osdTimeshiftBadge->setVisible(true);
+        }else if(delayed&&delaySec>=2){
+            osdTimeshiftBadge->setText(QString("⏱ DIFFÉRÉ  −%1").arg(formatDurationHms(delaySec)));
+            osdTimeshiftBadge->setStyleSheet("background:rgba(0,229,255,220);color:#070A0F;font-weight:800;padding:7px 14px;border-radius:14px;");
+            osdTimeshiftBadge->setVisible(true);
+        }else{
+            osdTimeshiftBadge->setVisible(false);
+        }
+    }
+    if(osdRecBadge){
+        if(rec){
+            const qint64 secs=player->recordingElapsedMs()/1000;
+            const qint64 bytes=player->recordingBytes();
+            osdRecBadge->setText(QString("● REC  %1  •  %2").arg(formatDurationHms(secs),formatByteSize(bytes)));
+            osdRecBadge->setVisible(true);
+        }else{
+            osdRecBadge->setVisible(false);
+        }
+    }
+    if(osdPauseBtn){
+        osdPauseBtn->setEnabled(loaded);
+        osdPauseBtn->setText(paused?QStringLiteral("▶ Reprendre"):QStringLiteral("⏸ Pause"));
+        osdPauseBtn->setProperty("on",paused);repolish(osdPauseBtn);
+    }
+    if(osdBackBtn)osdBackBtn->setEnabled(loaded);
+    if(osdFwdBtn)osdFwdBtn->setEnabled(loaded&&(delayed||paused));
+    if(osdLiveBtn){
+        osdLiveBtn->setEnabled(loaded&&(delayed||paused));
+        osdLiveBtn->setText(delayed||paused?QString("● Direct (−%1)").arg(formatDurationHms(delaySec)):QStringLiteral("● Direct"));
+        osdLiveBtn->setProperty("accent",delayed||paused);repolish(osdLiveBtn);
+    }
+    if(osdRecBtn){
+        osdRecBtn->setEnabled(loaded||rec);
+        osdRecBtn->setText(rec?QStringLiteral("■ Arrêter REC"):QStringLiteral("● Enregistrer"));
+        osdRecBtn->setProperty("danger",rec);repolish(osdRecBtn);
+    }
+    if(osdDestBtn){
+        osdDestBtn->setEnabled(!rec);
+        osdDestBtn->setToolTip(QString("Destination : %1").arg(QDir::toNativeSeparators(recordingDirectory())));
+    }
 }
 void Window::play(int row){
     if(row<0||row>=visible.size())return;stopPreview();queue=visible;playIndex=row;wasFullscreen=isFullScreen();pages->setCurrentWidget(playerPage);showFullScreen();player->setFocus();player->open(queue[row]);showOsd();
 }
 void Window::zap(int delta){if(queue.isEmpty())return;playIndex=(playIndex+delta+queue.size())%queue.size();player->open(queue[playIndex]);showOsd();}
 void Window::leavePlayer(){player->stop();auto id=queue.value(playIndex).id;playIndex=-1;pages->setCurrentWidget(guidePage);if(!wasFullscreen)showNormal();refresh();for(int i=0;i<visible.size();++i)if(visible[i].id==id){list->setCurrentRow(i);break;}list->setFocus();}
-void Window::showOsd(){updatePlayer();osd->show();osdTimer.start(5000);}
+void Window::showOsd(){updatePlayer();updatePlayerHud();osd->show();osdTimer.start(5000);}
 void Window::updatePlayer(){
     if(playIndex<0||playIndex>=queue.size())return;auto c=queue[playIndex];for(auto& fresh:store->channels())if(fresh.id==c.id&&fresh.url==c.url){c=fresh;break;}
     auto t=now();auto p=store->programs(c,t-3600,t+7200);auto cur=current(p,t);auto n=next(p,t);osdName->setText(c.name);auto pix=logo(c.logo);osdLogo->setPixmap(pix.scaled(60,60,Qt::KeepAspectRatio,Qt::SmoothTransformation));osdLogo->setVisible(!pix.isNull());osdProgram->setText(cur?cur->title:"Programme non disponible");osdNext->setText("À suivre : "+titleOf(n));progress->setVisible(cur);osdTimes->setVisible(cur);if(cur){progress->setValue(qBound(0,int(double(t-cur->start)*1000/(cur->end-cur->start)),1000));osdTimes->setText(timeAt(cur->start,config.timeZone)+" – "+timeAt(cur->end,config.timeZone));}
@@ -402,12 +667,29 @@ QPixmap Window::logo(const QString& url){
     });return {};
 }
 bool Window::eventFilter(QObject* obj,QEvent* ev){
+    if(obj==videoHitArea&&pages->currentWidget()==playerPage){
+        if(ev->type()==QEvent::MouseButtonPress){if(osd->isVisible())osd->hide();else showOsd();player->setFocus();return true;}
+        if(ev->type()==QEvent::MouseButtonDblClick){isFullScreen()?showNormal():showFullScreen();player->setFocus();return true;}
+    }
     if(ev->type()==QEvent::MouseButtonPress&&obj==list->viewport()){auto m=static_cast<QMouseEvent*>(ev);if(m->position().x()>=CH_COL){selMid=timelineStart()+qint64((m->position().x()-CH_COL+hx)/PX_PER_MIN*60);QTimer::singleShot(0,this,[this]{updateDetail();list->viewport()->update();});}}
     if(ev->type()==QEvent::Wheel&&obj==list->viewport()){auto we=static_cast<QWheelEvent*>(ev);if((we->modifiers()&Qt::ShiftModifier)||we->angleDelta().x()!=0){setScrollX(hx-(we->angleDelta().x()?we->angleDelta().x():we->angleDelta().y())/2);return true;}}
     if(ev->type()!=QEvent::KeyPress&&ev->type()!=QEvent::KeyRelease)return QMainWindow::eventFilter(obj,ev);auto k=static_cast<QKeyEvent*>(ev);bool down=ev->type()==QEvent::KeyPress;int key=k->key();
     if(pages->currentWidget()==playerPage&&!QApplication::activePopupWidget()){
         if(!down||k->isAutoRepeat())return true;
-        if(key==Qt::Key_Up)zap(-1);else if(key==Qt::Key_Down)zap(1);else if(key==Qt::Key_Escape||key==Qt::Key_Backspace||key==Qt::Key_Back)leavePlayer();else if(key==Qt::Key_Right||key==Qt::Key_I||key==Qt::Key_Menu)tracks();else if(key==Qt::Key_F){store->favorite(queue[playIndex].id);showOsd();}else if(key==Qt::Key_R){player->open(queue[playIndex]);showOsd();}else if(key==Qt::Key_Return||key==Qt::Key_Enter||key==Qt::Key_Left||key==Qt::Key_Space)showOsd();else return false;return true;
+        if(key==Qt::Key_Up)zap(-1);
+        else if(key==Qt::Key_Down)zap(1);
+        else if(key==Qt::Key_Escape||key==Qt::Key_Backspace||key==Qt::Key_Back)leavePlayer();
+        else if(key==Qt::Key_Space||key==Qt::Key_P||key==Qt::Key_MediaPlay||key==Qt::Key_MediaPause||key==Qt::Key_MediaTogglePlayPause){player->togglePause();showOsd();}
+        else if(key==Qt::Key_L){player->jumpToLive();showOsd();}
+        else if(key==Qt::Key_Left||key==Qt::Key_BracketLeft){player->seekRelative(-15.0);showOsd();}
+        else if(key==Qt::Key_BracketRight||(key==Qt::Key_Right&&(k->modifiers()&Qt::ShiftModifier))){player->seekRelative(15.0);showOsd();}
+        else if(key==Qt::Key_K||key==Qt::Key_MediaRecord){toggleRecording();showOsd();}
+        else if(key==Qt::Key_Right||key==Qt::Key_I||key==Qt::Key_Menu)tracks();
+        else if(key==Qt::Key_F){store->favorite(queue[playIndex].id);showOsd();}
+        else if(key==Qt::Key_R){player->open(queue[playIndex]);showOsd();}
+        else if(key==Qt::Key_Return||key==Qt::Key_Enter)showOsd();
+        else return false;
+        return true;
     }
     if(down&&key==Qt::Key_F11){isFullScreen()?showNormal():showFullScreen();return true;}
     if(down&&key==Qt::Key_Slash&&pages->currentWidget()==guidePage&&!qobject_cast<QLineEdit*>(obj)){search->setFocus();return true;}

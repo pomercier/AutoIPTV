@@ -49,6 +49,35 @@ private slots:
         search->setText("voyage");QCOMPARE(list->count(),1);
         search->setText("introuvable");QCOMPARE(list->count(),0);
     }
+    void recordingDestinationAndPlayerControls(){
+        QTemporaryDir temp, customRecDir;
+        QVERIFY(temp.isValid() && customRecDir.isValid());
+        auto path=temp.filePath("rec_ui.db");Store store(path);
+        Channel a;a.id="a";a.name="Alpha TV";a.category="Info";a.url="https://example.invalid/a";
+        store.replacePlaylist({a},{});
+        QSettings::setDefaultFormat(QSettings::IniFormat);QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,temp.path());
+        Window w(path,true);w.show();QTest::qWait(50);
+        // Open settings and verify recording destination controls exist
+        auto settings=findButton(w,"⚙ Sources M3U / Paramètres");QVERIFY(settings);
+        QTest::mouseClick(settings,Qt::LeftButton);
+        QVERIFY(findButton(w,"📁 Choisir un dossier…"));
+        QVERIFY(findButton(w,"📂 Ouvrir le dossier"));
+        QVERIFY(findButton(w,"↺ Dossier par défaut"));
+        QVERIFY(findButton(w,"🔄 Actualiser les disques"));
+        // Verify custom recording directory persists
+        w.setRecordingDirectory(customRecDir.path());
+        QCOMPARE(w.recordingDirectory(), customRecDir.path());
+        auto resetBtn=findButton(w,"↺ Dossier par défaut");QVERIFY(resetBtn);
+        QTest::mouseClick(resetBtn,Qt::LeftButton);
+        QCOMPARE(w.recordingDirectory(), defaultRecordingDir());
+        // Verify player OSD exposes pause/timeshift and recording controls
+        QVERIFY(findButton(w,"⏸ Pause"));
+        QVERIFY(findButton(w,"↺ −15 s"));
+        QVERIFY(findButton(w,"↻ +15 s"));
+        QVERIFY(findButton(w,"● Direct"));
+        QVERIFY(findButton(w,"● Enregistrer"));
+        QVERIFY(findButton(w,"📁 Dossier…"));
+    }
 };
 QTEST_MAIN(UiTests)
 #include "ui_tests.moc"

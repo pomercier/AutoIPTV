@@ -99,6 +99,70 @@ private slots:
         QByteArray xml="<tv><channel id='qc'><display-name>Télé Québec</display-name></channel><programme channel='qc' start='20261220120000 -0500' stop='20261220130000 -0500'><title lang='en'>News</title><title lang='fr'>Nouvelles</title></programme></tv>";auto gzpath=tmp.filePath("guide.xml.gz");auto g=gzopen(QFile::encodeName(gzpath).constData(),"wb");QVERIFY(g);QCOMPARE(gzwrite(g,xml.constData(),unsigned(xml.size())),xml.size());QCOMPARE(gzclose(g),Z_OK);s.ingestEpgFile(gzpath,"CA",{"CA"},t);auto c=s.channels().first();QCOMPARE(c.epg,"qc");QCOMPARE(s.programs(c,t,t+7200).first().title,"Nouvelles");
         s.fail(c);s.fail(c);QCOMPARE(s.channels(true).first().failures,2);QCOMPARE(s.channels().size(),0);s.healthy(c);QCOMPARE(s.channels().first().failures,0);
         QByteArray bad="<tv/>";QBuffer bb(&bad);bb.open(QIODevice::ReadOnly);QVERIFY_EXCEPTION_THROWN(s.ingestEpg(bb,"CA",{"CA"},t),std::runtime_error);QCOMPARE(s.programs(c,t,t+7200).size(),1);}
+    void recordingPathsAndStorage(){
+        QCOMPARE(sanitizeFileComponent("ICI / Radio:Canada*TV?"), QString("ICI_Radio_Canada_TV"));
+        QCOMPARE(sanitizeFileComponent("  CON  "), QString("enregistrement"));
+        QCOMPARE(sanitizeFileComponent("nul..."), QString("enregistrement"));
+        QCOMPARE(sanitizeFileComponent("Canal...  "), QString("Canal"));
+        QCOMPARE(formatDurationHms(338), QString("05:38"));
+        QCOMPARE(formatDurationHms(3661), QString("01:01:01"));
+        QVERIFY(formatByteSize(512).endsWith("o"));
+        QVERIFY(formatByteSize(42LL * 1024 * 1024).contains("Mo"));
+        QVERIFY(formatByteSize(2LL * 1024 * 1024 * 1024).contains("Go"));
+
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        QString dest = tmp.filePath("nested/external_drive_sim");
+        QString err; qint64 avail = -1;
+        QVERIFY2(prepareWritableDirectory(dest, &err, &avail), qPrintable(err));
+        QVERIFY(QDir(dest).exists());
+
+        const QDateTime dt(QDate(2026, 12, 28), QTime(2, 15, 3));
+        const QString p1 = buildRecordingFilePath(dest, "TVA: Québec", "Le Téléjournal / 18h", dt);
+        QVERIFY(p1.endsWith(".mkv"));
+        QVERIFY(p1.contains("TVA_Québec_Le_Téléjournal_18h_2026-12-28_02-15-03.mkv"));
+        // Create file so collision avoidance kicks in
+        QFile f(p1); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("x"); f.close();
+        const QString p2 = buildRecordingFilePath(dest, "TVA: Québec", "Le Téléjournal / 18h", dt);
+        QVERIFY(p2.endsWith("_2.mkv"));
+        QVERIFY(p1 != p2);
+
+        // Mounted volumes detection should return at least one writable volume on desktop OS
+        const auto vols = availableStorageVolumes();
+        QVERIFY(!vols.isEmpty());
+        for (const auto& v : vols) {
+            QVERIFY(!v.rootPath.isEmpty());
+            QVERIFY(v.bytesTotal > 0);
+        }
+
+        // HLS master playlist highest-variant resolution
+        const QByteArray multiVariant =
+            "#EXTM3U\n"
+            "#EXT-X-VERSION:3\n"
+            "#EXT-X-MEDIA:TYPE=CLOSED-CAPTIONS,GROUP-ID=\"cc\",NAME=\"CC1\",INSTREAM-ID=\"CC1\"\n"
+            "#EXT-X-STREAM-INF:BANDWIDTH=728000,RESOLUTION=640x360,CLOSED-CAPTIONS=\"cc\"\n"
+            "low/chunklist.m3u8\n"
+            "#EXT-X-STREAM-INF:BANDWIDTH=3192000,RESOLUTION=1920x1080,CLOSED-CAPTIONS=\"cc\"\n"
+            "high/chunklist.m3u8?token=abc\n"
+            "#EXT-X-STREAM-INF:BANDWIDTH=1500000,RESOLUTION=1280x720\n"
+            "mid/chunklist.m3u8\n";
+        bool isMaster = false, hasSepAudio = false;
+        const QString best = resolveHighestHlsVariant(multiVariant, QUrl("https://cdn.example.org/live/master.m3u8"), &isMaster, &hasSepAudio);
+        QVERIFY(isMaster);
+        QVERIFY(!hasSepAudio);
+        QCOMPARE(best, QString("https://cdn.example.org/live/high/chunklist.m3u8?token=abc"));
+
+        // Separate external audio rendition must NOT collapse to video-only variant
+        const QByteArray sepAudioMaster =
+            "#EXTM3U\n"
+            "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"aud\",NAME=\"FR\",URI=\"audio_fr.m3u8\"\n"
+            "#EXT-X-STREAM-INF:BANDWIDTH=3000000,AUDIO=\"aud\"\n"
+            "video_1080p.m3u8\n";
+        const QString keptEmpty = resolveHighestHlsVariant(sepAudioMaster, QUrl("https://cdn.example.org/live/master.m3u8"), &isMaster, &hasSepAudio);
+        QVERIFY(isMaster);
+        QVERIFY(hasSepAudio);
+        QVERIFY(keptEmpty.isEmpty());
+    }
 };
 QTEST_GUILESS_MAIN(CoreTests)
 #include "core_tests.moc"

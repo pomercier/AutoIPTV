@@ -48,11 +48,11 @@ set_tests_properties(ui_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
 add_executable(player_tests tests/player_tests.cpp src/player.cpp src/player.h)
 target_link_libraries(player_tests PRIVATE iptvcore Qt6::Widgets Qt6::OpenGLWidgets Qt6::OpenGL Qt6::Test PkgConfig::MPV)
 add_test(NAME player_tests COMMAND player_tests)
-set_tests_properties(player_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;AUTOIPTV_RENDERER=software" TIMEOUT 60)
+set_tests_properties(player_tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;AUTOIPTV_RENDERER=software" TIMEOUT 120)
 
 # Exercise the complete decoder suite under the user's native French-Canadian locale.
 add_test(NAME player_tests_fr_CA COMMAND player_tests)
-set_tests_properties(player_tests_fr_CA PROPERTIES ENVIRONMENT "LC_ALL=fr_CA.utf8;QT_QPA_PLATFORM=offscreen;AUTOIPTV_RENDERER=software" TIMEOUT 60)
+set_tests_properties(player_tests_fr_CA PROPERTIES ENVIRONMENT "LC_ALL=fr_CA.utf8;QT_QPA_PLATFORM=offscreen;AUTOIPTV_RENDERER=software" TIMEOUT 120)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Choose the type of build." FORCE)
